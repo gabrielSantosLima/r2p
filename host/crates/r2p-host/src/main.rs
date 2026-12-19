@@ -2,6 +2,7 @@
 
 mod app;
 mod brand;
+mod net;
 mod norte;
 mod tray;
 

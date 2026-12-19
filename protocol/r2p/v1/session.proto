@@ -24,6 +24,16 @@ message HostHello {
   uint32 heartbeat_interval_ms = 5;
 }
 
+// Challenge sent by the host after HostHello; the trusted client signs it.
+message AuthChallenge {
+  bytes nonce = 1;
+}
+
+// DER-encoded ECDSA SHA-256 signature of the session authentication transcript.
+message AuthResponse {
+  bytes signature = 1;
+}
+
 // Input permissions granted to a client by the host.
 message ClientPermissions {
   bool mouse = 1;

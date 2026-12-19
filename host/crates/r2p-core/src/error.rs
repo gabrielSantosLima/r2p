@@ -23,6 +23,27 @@ pub enum CoreError {
         #[source]
         source: serde_json::Error,
     },
+    #[error("failed to read {kind} at {path}: {source}")]
+    ReadStore {
+        kind: &'static str,
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("failed to write {kind} at {path}: {source}")]
+    WriteStore {
+        kind: &'static str,
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("invalid {kind} at {path}: {source}")]
+    InvalidStore {
+        kind: &'static str,
+        path: PathBuf,
+        #[source]
+        source: serde_json::Error,
+    },
     #[error("failed to create log directory {path}: {source}")]
     LogDirectory {
         path: PathBuf,

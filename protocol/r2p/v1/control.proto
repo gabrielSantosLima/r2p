@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package r2p.v1;
+
+import "r2p/v1/common.proto";
+import "r2p/v1/input.proto";
+import "r2p/v1/pairing.proto";
+import "r2p/v1/session.proto";
+
+option java_package = "com.gabrielsantoslima.r2p.protocol.v1";
+option java_multiple_files = true;
+option java_outer_classname = "ControlProto";
+
+// Envelope for every length-prefixed message on the TLS/TCP control channel.
+message ControlEnvelope {
+  oneof message {
+    PairingRequest pairing_request = 1;
+    PairingPending pairing_pending = 2;
+    PairingConfirm pairing_confirm = 3;
+    PairingResult pairing_result = 4;
+    ClientHello client_hello = 5;
+    HostHello host_hello = 6;
+    AuthChallenge auth_challenge = 7;
+    AuthResponse auth_response = 8;
+    SessionState session_state = 9;
+    Heartbeat heartbeat = 10;
+    HeartbeatAck heartbeat_ack = 11;
+    DisconnectNotice disconnect_notice = 12;
+    Error error = 13;
+    InputMessage input = 14;
+  }
+}

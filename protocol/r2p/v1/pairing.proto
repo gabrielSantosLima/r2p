@@ -11,20 +11,29 @@ option java_outer_classname = "PairingProto";
 // First message sent by a client that wants to pair with a host.
 message PairingRequest {
   DeviceInfo device = 1;
+  // SubjectPublicKeyInfo DER for the client's EC P-256 device key.
   bytes public_key = 2;
+  // 32 random bytes chosen by the client for this pairing attempt.
+  bytes client_nonce = 3;
 }
 
 // Sent by the host when a pairing request is waiting for approval.
+// The six-digit PIN is shown only on the host UI, never sent on the wire.
 message PairingPending {
   string pairing_id = 1;
-  string pin = 2;
+  reserved 2;
   uint32 expires_in_seconds = 3;
+  bytes host_nonce = 4;
+  string host_id = 5;
+  string host_name = 6;
 }
 
 // Sent by the client after the user enters the PIN shown on the host.
 message PairingConfirm {
   string pairing_id = 1;
-  string pin = 2;
+  reserved 2;
+  // HMAC-SHA256 proof bound to the PIN and pairing transcript.
+  bytes proof = 3;
 }
 
 // Final outcome of a pairing attempt.
@@ -32,5 +41,11 @@ message PairingResult {
   string pairing_id = 1;
   bool approved = 2;
   string reason = 3;
+  // SubjectPublicKeyInfo DER for the host's identity key.
   bytes host_public_key = 4;
+  bytes host_proof = 5;
+  // SHA-256 of the host's DER-encoded TLS certificate.
+  bytes host_cert_fingerprint = 6;
+  string host_id = 7;
+  string host_name = 8;
 }

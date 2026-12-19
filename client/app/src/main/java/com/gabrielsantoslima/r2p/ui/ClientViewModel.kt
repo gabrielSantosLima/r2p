@@ -1,19 +1,42 @@
 package com.gabrielsantoslima.r2p.ui
 
-import android.content.Context
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.gabrielsantoslima.r2p.BuildConfig
 import com.gabrielsantoslima.r2p.R
 import com.gabrielsantoslima.r2p.data.ClientConfig
 import com.gabrielsantoslima.r2p.data.ConfigStore
+import com.gabrielsantoslima.r2p.data.TrustedHost
+import com.gabrielsantoslima.r2p.data.TrustedHostStore
+import com.gabrielsantoslima.r2p.discovery.DiscoveredHost
+import com.gabrielsantoslima.r2p.discovery.HostDiscovery
+import com.gabrielsantoslima.r2p.net.FingerprintMismatchException
+import com.gabrielsantoslima.r2p.net.PairingSession
+import com.gabrielsantoslima.r2p.net.ProtocolException
+import com.gabrielsantoslima.r2p.net.SessionConnection
+import com.gabrielsantoslima.r2p.net.SessionEnd
+import com.gabrielsantoslima.r2p.protocol.v1.DeviceInfo
+import com.gabrielsantoslima.r2p.protocol.v1.PairingPending
+import com.gabrielsantoslima.r2p.protocol.v1.ProtocolVersion
+import com.gabrielsantoslima.r2p.protocol.v1.SessionState
+import com.gabrielsantoslima.r2p.security.AndroidDeviceIdentity
+import com.gabrielsantoslima.r2p.security.Crypto
+import com.gabrielsantoslima.r2p.security.DeviceIdentity
 import com.gabrielsantoslima.r2p.util.AppLog
 import java.io.File
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -32,24 +55,16 @@ enum class ClientTab(
         label = "Hosts",
         iconRes = R.drawable.ic_host,
         stage = "M2",
-        description = "Host discovery arrives in M2.",
-        planned = listOf(
-            "mDNS/DNS-SD host discovery with manual IP fallback",
-            "Host-approved pairing with a six-digit PIN",
-            "Trusted devices and per-client permissions",
-        ),
+        description = "Discover hosts on the local network, connect by IP or pair a new device.",
+        planned = emptyList(),
     ),
     Session(
         key = "session",
         label = "Session",
         iconRes = R.drawable.ic_play,
-        stage = "M3",
-        description = "Remote desktop streaming and input arrive in M3.",
-        planned = listOf(
-            "Primary display video with H.264 and system audio with Opus",
-            "Trackpad, mouse, keyboard, shortcuts and media keys",
-            "Immersive portrait session layout",
-        ),
+        stage = "M2",
+        description = "Connect to a trusted host and inspect permissions and connected clients.",
+        planned = emptyList(),
     ),
     Game(
         key = "game",
@@ -67,35 +82,112 @@ enum class ClientTab(
         key = "settings",
         label = "Settings",
         iconRes = R.drawable.ic_settings,
-        stage = "M1",
-        description = "Client configuration is stored locally and persists across launches.",
+        stage = "M2",
+        description = "Client configuration, device identity and trusted hosts.",
         planned = emptyList(),
     ),
+}
+
+sealed interface PairingUiState {
+    data object Idle : PairingUiState
+    data class Connecting(
+        val hostName: String,
+        val address: String,
+        val port: Int,
+    ) : PairingUiState
+
+    data class AwaitingPin(
+        val hostName: String,
+        val address: String,
+        val port: Int,
+        val pending: PairingPending,
+        val error: String? = null,
+    ) : PairingUiState
+
+    data class Submitting(
+        val hostName: String,
+        val address: String,
+        val port: Int,
+    ) : PairingUiState
+
+    data class Failed(
+        val hostName: String,
+        val address: String,
+        val port: Int,
+        val message: String,
+    ) : PairingUiState
+}
+
+sealed interface SessionUiState {
+    data object Disconnected : SessionUiState
+    data class Connecting(val hostName: String) : SessionUiState
+    data class Reconnecting(val hostName: String, val attempt: Int) : SessionUiState
+    data class Connected(
+        val hostName: String,
+        val hostId: String,
+        val state: SessionState,
+        val latencyMs: Long?,
+    ) : SessionUiState
+
+    data class Failed(val hostName: String, val message: String) : SessionUiState
 }
 
 data class ClientUiState(
     val tab: ClientTab = ClientTab.Hosts,
     val displayName: String = ClientConfig.DEFAULT_DISPLAY_NAME,
     val configPath: String = "",
-    val error: String? = null,
+    val configError: String? = null,
+    val discoveredHosts: List<DiscoveredHost> = emptyList(),
+    val trustedHosts: List<TrustedHost> = emptyList(),
+    val scanning: Boolean = false,
+    val manualHostInput: String = "",
+    val pairing: PairingUiState = PairingUiState.Idle,
+    val session: SessionUiState = SessionUiState.Disconnected,
+    val notice: String? = null,
 )
 
-class ClientViewModel(private val store: ConfigStore) : ViewModel() {
+class ClientViewModel(application: Application) : AndroidViewModel(application) {
+    private val store = ConfigStore(File(application.filesDir, "client.properties"))
+    private val trustStore = TrustedHostStore(File(application.filesDir, "trusted_hosts.properties"))
+    private val identity: DeviceIdentity = AndroidDeviceIdentity(application)
+    private val discovery = HostDiscovery(application)
     private val saveMutex = Mutex()
     private val _uiState = MutableStateFlow(ClientUiState(configPath = store.path))
     val uiState: StateFlow<ClientUiState> = _uiState.asStateFlow()
 
+    private var activePairing: PairingSession? = null
+    private var pairingJob: Job? = null
+    private var sessionJob: Job? = null
+    private var currentConnection: SessionConnection? = null
+    @Volatile
+    private var shouldReconnect = false
+    @Volatile
+    private var activeHostId: String? = null
+
+    val deviceId: String
+        get() = identity.deviceId
+
     init {
         viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) { store.load() }
-            result.onSuccess { config ->
+            val loaded = withContext(Dispatchers.IO) {
+                store.load().map { it to trustStore.load() }
+            }
+            loaded.onSuccess { (config, trustedHosts) ->
                 val tab = ClientTab.entries.firstOrNull { it.key == config.lastTab } ?: ClientTab.Hosts
                 _uiState.update {
-                    it.copy(tab = tab, displayName = config.displayName, error = null)
+                    it.copy(
+                        tab = tab,
+                        displayName = config.displayName,
+                        trustedHosts = trustedHosts,
+                        configError = null,
+                    )
                 }
             }.onFailure { error ->
                 _uiState.update {
-                    it.copy(error = error.message ?: "Failed to load configuration")
+                    it.copy(
+                        configError = error.message ?: "Failed to load configuration",
+                        trustedHosts = trustStore.load(),
+                    )
                 }
             }
         }
@@ -111,6 +203,451 @@ class ClientViewModel(private val store: ConfigStore) : ViewModel() {
         persist()
     }
 
+    fun updateManualHost(text: String) {
+        _uiState.update { it.copy(manualHostInput = text) }
+    }
+
+    fun clearNotice() {
+        _uiState.update { it.copy(notice = null) }
+    }
+
+    fun startScan() {
+        if (_uiState.value.scanning) return
+        _uiState.update { it.copy(scanning = true, notice = null) }
+        AppLog.info("discovery_scan_started")
+        discovery.start { hosts ->
+            _uiState.update { it.copy(discoveredHosts = hosts) }
+        }
+    }
+
+    fun stopScan() {
+        if (!_uiState.value.scanning) return
+        discovery.stop()
+        _uiState.update { it.copy(scanning = false) }
+        AppLog.info("discovery_scan_stopped")
+    }
+
+    fun connectToDiscovered(host: DiscoveredHost) {
+        val trusted = host.hostId?.let { trustStore.findByHostId(it) }
+            ?: trustStore.findByAddress(host.address, host.port)
+        if (trusted != null) {
+            val updated = if (trusted.address != host.address || trusted.port != host.port) {
+                trusted.copy(
+                    hostName = host.name.ifBlank { trusted.hostName },
+                    address = host.address,
+                    port = host.port,
+                    lastConnectedMs = System.currentTimeMillis(),
+                ).also { candidate ->
+                    trustStore.upsert(candidate)
+                    _uiState.update { it.copy(trustedHosts = trustStore.load()) }
+                }
+            } else {
+                trusted
+            }
+            connectSession(updated)
+        } else {
+            startPairing(host.address, host.port, host.name)
+        }
+    }
+
+    fun connectManual() {
+        val input = _uiState.value.manualHostInput.trim()
+        if (input.isEmpty()) {
+            _uiState.update { it.copy(notice = "Enter a host IP address or IP:port") }
+            return
+        }
+        val parsed = parseHostInput(input)
+        if (parsed == null) {
+            _uiState.update { it.copy(notice = "Invalid address. Use an IP address or IP:port") }
+            return
+        }
+        val (address, port) = parsed
+        val trusted = trustStore.findByAddress(address, port)
+        if (trusted != null) {
+            connectSession(trusted)
+        } else {
+            startPairing(address, port, address)
+        }
+    }
+
+    fun connectTrusted(host: TrustedHost) {
+        connectSession(host)
+    }
+
+    fun forgetHost(hostId: String) {
+        val result = trustStore.remove(hostId)
+        result.onSuccess { hosts ->
+            _uiState.update { it.copy(trustedHosts = hosts, notice = "Removed trusted host") }
+            if (activeHostId == hostId) {
+                disconnectSession()
+            }
+        }.onFailure { error ->
+            _uiState.update { it.copy(notice = error.message ?: "Failed to forget host") }
+        }
+    }
+
+    fun startPairing(address: String, port: Int, hostNameHint: String?) {
+        cancelPairingInternal()
+        stopSessionInternal()
+        val name = hostNameHint?.takeIf { it.isNotBlank() } ?: address
+        _uiState.update {
+            it.copy(
+                pairing = PairingUiState.Connecting(name, address, port),
+                session = SessionUiState.Disconnected,
+                notice = null,
+            )
+        }
+        pairingJob = viewModelScope.launch {
+            try {
+                val session = PairingSession.begin(address, port, deviceInfo(), identity)
+                activePairing = session
+                val resolvedName = session.pending.hostName.ifBlank { name }
+                _uiState.update {
+                    it.copy(
+                        pairing = PairingUiState.AwaitingPin(
+                            hostName = resolvedName,
+                            address = address,
+                            port = port,
+                            pending = session.pending,
+                        ),
+                    )
+                }
+                AppLog.info("pairing_started", "host_id" to session.pending.hostId)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                activePairing = null
+                AppLog.error("pairing_begin_failed", "address" to address, "error" to error.message)
+                _uiState.update {
+                    it.copy(
+                        pairing = PairingUiState.Failed(name, address, port, friendlyError(error)),
+                    )
+                }
+            }
+        }
+    }
+
+    fun submitPin(pin: String) {
+        val current = _uiState.value.pairing as? PairingUiState.AwaitingPin ?: return
+        if (!Regex("\\d{6}").matches(pin)) {
+            _uiState.update {
+                it.copy(pairing = current.copy(error = "Enter the 6-digit PIN"))
+            }
+            return
+        }
+        val session = activePairing
+        if (session == null) {
+            _uiState.update {
+                it.copy(
+                    pairing = PairingUiState.Failed(
+                        current.hostName,
+                        current.address,
+                        current.port,
+                        "Pairing session is no longer active",
+                    ),
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(
+                pairing = PairingUiState.Submitting(
+                    current.hostName,
+                    current.address,
+                    current.port,
+                ),
+            )
+        }
+        pairingJob = viewModelScope.launch {
+            try {
+                val result = session.confirm(pin)
+                activePairing = null
+                if (result.approved) {
+                    val trusted = TrustedHost(
+                        hostId = result.hostId,
+                        hostName = result.hostName.ifBlank { current.hostName },
+                        address = current.address,
+                        port = current.port,
+                        certFingerprintHex = Crypto.toHex(result.hostCertFingerprint.toByteArray()),
+                        hostPublicKeyBase64 = Crypto.encodeBase64(result.hostPublicKey.toByteArray()),
+                        lastConnectedMs = System.currentTimeMillis(),
+                    )
+                    trustStore.upsert(trusted)
+                    _uiState.update {
+                        it.copy(
+                            pairing = PairingUiState.Idle,
+                            trustedHosts = trustStore.load(),
+                            notice = "Paired with ${trusted.hostName}",
+                        )
+                    }
+                    AppLog.info("pairing_approved", "host_id" to trusted.hostId)
+                    pairingJob = null
+                    connectSession(trusted)
+                } else {
+                    val message = when (result.reason) {
+                        "invalid_pin" -> "Incorrect PIN. Start pairing again."
+                        "expired" -> "Pairing request expired. Start again."
+                        "rejected" -> "Pairing rejected on the host."
+                        else -> "Pairing failed (${result.reason.ifBlank { "unknown" }})"
+                    }
+                    AppLog.info("pairing_rejected", "reason" to result.reason)
+                    _uiState.update {
+                        it.copy(
+                            pairing = PairingUiState.Failed(
+                                current.hostName,
+                                current.address,
+                                current.port,
+                                message,
+                            ),
+                        )
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                activePairing = null
+                AppLog.error("pairing_confirm_failed", "error" to error.message)
+                _uiState.update {
+                    it.copy(
+                        pairing = PairingUiState.Failed(
+                            current.hostName,
+                            current.address,
+                            current.port,
+                            friendlyError(error),
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    fun retryPairing() {
+        val failed = _uiState.value.pairing as? PairingUiState.Failed ?: return
+        startPairing(failed.address, failed.port, failed.hostName)
+    }
+
+    fun cancelPairing() {
+        cancelPairingInternal()
+        _uiState.update { it.copy(pairing = PairingUiState.Idle) }
+    }
+
+    fun dismissPairing() {
+        cancelPairing()
+    }
+
+    fun connectSession(trusted: TrustedHost) {
+        stopSessionInternal()
+        cancelPairingInternal()
+        if (_uiState.value.scanning) {
+            discovery.stop()
+            _uiState.update { it.copy(scanning = false) }
+        }
+        activeHostId = trusted.hostId
+        shouldReconnect = true
+        _uiState.update {
+            it.copy(
+                tab = ClientTab.Session,
+                pairing = PairingUiState.Idle,
+                notice = null,
+            )
+        }
+        persist()
+        sessionJob = viewModelScope.launch { runSessionLoop(trusted) }
+    }
+
+    fun disconnectSession() {
+        stopSessionInternal()
+        _uiState.update { it.copy(session = SessionUiState.Disconnected) }
+    }
+
+    private fun runSessionLoop(trusted: TrustedHost) {
+        viewModelScope.launch {
+            var attempt = 0
+            while (currentCoroutineContext().isActive &&
+                shouldReconnect &&
+                activeHostId == trusted.hostId
+            ) {
+                _uiState.update {
+                    it.copy(
+                        session = if (attempt == 0) {
+                            SessionUiState.Connecting(trusted.hostName)
+                        } else {
+                            SessionUiState.Reconnecting(trusted.hostName, attempt)
+                        },
+                    )
+                }
+                try {
+                    val connection = withContext(Dispatchers.IO) {
+                        SessionConnection.open(trusted, deviceInfo(), identity)
+                    }
+                    currentConnection = connection
+                    _uiState.update {
+                        it.copy(
+                            session = SessionUiState.Connected(
+                                hostName = trusted.hostName,
+                                hostId = trusted.hostId,
+                                state = connection.initialState,
+                                latencyMs = null,
+                            ),
+                        )
+                    }
+                    attempt = 0
+                    AppLog.info("session_connected", "host_id" to trusted.hostId)
+
+                    val end = withContext(Dispatchers.IO) {
+                        connection.runLoop(
+                            onState = { state ->
+                                updateConnectedState { it.copy(state = state) }
+                            },
+                            onLatency = { latencyMs ->
+                                updateConnectedState { it.copy(latencyMs = latencyMs) }
+                            },
+                        )
+                    }
+                    currentConnection = null
+                    AppLog.info("session_ended", "host_id" to trusted.hostId, "reason" to end.name.lowercase())
+
+                    if (!shouldReconnect) {
+                        _uiState.update { it.copy(session = SessionUiState.Disconnected) }
+                        break
+                    }
+
+                    when (end) {
+                        SessionEnd.Revoked -> {
+                            trustStore.remove(trusted.hostId)
+                            shouldReconnect = false
+                            activeHostId = null
+                            _uiState.update {
+                                it.copy(
+                                    trustedHosts = trustStore.load(),
+                                    session = SessionUiState.Failed(
+                                        trusted.hostName,
+                                        "This device was revoked by the host.",
+                                    ),
+                                )
+                            }
+                            break
+                        }
+                        SessionEnd.NotPaired -> {
+                            trustStore.remove(trusted.hostId)
+                            shouldReconnect = false
+                            activeHostId = null
+                            _uiState.update {
+                                it.copy(
+                                    trustedHosts = trustStore.load(),
+                                    session = SessionUiState.Failed(
+                                        trusted.hostName,
+                                        "The host no longer trusts this device. Pair again.",
+                                    ),
+                                )
+                            }
+                            break
+                        }
+                        SessionEnd.Kicked -> {
+                            attempt += 1
+                            _uiState.update {
+                                it.copy(
+                                    session = SessionUiState.Reconnecting(
+                                        trusted.hostName,
+                                        attempt,
+                                    ),
+                                )
+                            }
+                            delay(1_000)
+                        }
+                        SessionEnd.Manual -> {
+                            _uiState.update { it.copy(session = SessionUiState.Disconnected) }
+                            break
+                        }
+                        SessionEnd.ConnectionLost, SessionEnd.Timeout -> {
+                            attempt += 1
+                            _uiState.update {
+                                it.copy(
+                                    session = SessionUiState.Reconnecting(
+                                        trusted.hostName,
+                                        attempt,
+                                    ),
+                                )
+                            }
+                            delay((1_000L * attempt).coerceAtMost(5_000L))
+                        }
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: FingerprintMismatchException) {
+                    shouldReconnect = false
+                    activeHostId = null
+                    AppLog.error("session_fingerprint_mismatch", "host_id" to trusted.hostId)
+                    _uiState.update {
+                        it.copy(
+                            session = SessionUiState.Failed(
+                                trusted.hostName,
+                                "Host certificate does not match the trusted host.",
+                            ),
+                        )
+                    }
+                    break
+                } catch (error: ProtocolException) {
+                    if (error.code == "not_paired" || error.code == "auth_failed" || error.code == "host_mismatch") {
+                        trustStore.remove(trusted.hostId)
+                        shouldReconnect = false
+                        activeHostId = null
+                        _uiState.update {
+                            it.copy(
+                                trustedHosts = trustStore.load(),
+                                session = SessionUiState.Failed(
+                                    trusted.hostName,
+                                    "The host rejected this device. Pair again.",
+                                ),
+                            )
+                        }
+                        break
+                    }
+                    attempt += 1
+                    _uiState.update {
+                        it.copy(session = SessionUiState.Reconnecting(trusted.hostName, attempt))
+                    }
+                    delay((1_000L * attempt).coerceAtMost(5_000L))
+                } catch (error: Exception) {
+                    AppLog.error(
+                        "session_error",
+                        "host_id" to trusted.hostId,
+                        "error" to error.message,
+                    )
+                    if (!shouldReconnect) break
+                    attempt += 1
+                    _uiState.update {
+                        it.copy(session = SessionUiState.Reconnecting(trusted.hostName, attempt))
+                    }
+                    delay((1_000L * attempt).coerceAtMost(5_000L))
+                }
+            }
+        }
+    }
+
+    private fun updateConnectedState(
+        transform: (SessionUiState.Connected) -> SessionUiState.Connected,
+    ) {
+        _uiState.update { current ->
+            val session = current.session
+            if (session is SessionUiState.Connected) {
+                current.copy(session = transform(session))
+            } else {
+                current
+            }
+        }
+    }
+
+    private fun deviceInfo(): DeviceInfo = DeviceInfo.newBuilder()
+        .setDeviceId(identity.deviceId)
+        .setDisplayName(_uiState.value.displayName.ifBlank { ClientConfig.DEFAULT_DISPLAY_NAME })
+        .setPlatform("android")
+        .setAppVersion(BuildConfig.VERSION_NAME)
+        .setProtocolVersion(
+            ProtocolVersion.newBuilder().setMajor(1).setMinor(0).setPatch(0),
+        )
+        .build()
+
     private fun persist() {
         val snapshot = _uiState.value
         viewModelScope.launch {
@@ -125,23 +662,72 @@ class ClientViewModel(private val store: ConfigStore) : ViewModel() {
                 }
             }
             result.onSuccess {
-                _uiState.update { it.copy(error = null) }
+                _uiState.update { it.copy(configError = null) }
             }.onFailure { error ->
                 AppLog.error("config_persist_failed", "error" to error.message)
                 _uiState.update {
-                    it.copy(error = error.message ?: "Failed to save configuration")
+                    it.copy(configError = error.message ?: "Failed to save configuration")
                 }
             }
         }
     }
 
-    companion object {
-        fun factory(context: Context): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val store = ConfigStore(File(context.filesDir, "client.properties"))
-                @Suppress("UNCHECKED_CAST")
-                return ClientViewModel(store) as T
+    private fun cancelPairingInternal() {
+        pairingJob?.cancel()
+        pairingJob = null
+        activePairing?.close()
+        activePairing = null
+    }
+
+    private fun stopSessionInternal() {
+        shouldReconnect = false
+        activeHostId = null
+        currentConnection?.cancel()
+        currentConnection = null
+        sessionJob?.cancel()
+        sessionJob = null
+    }
+
+    private fun parseHostInput(input: String): Pair<String, Int>? {
+        val trimmed = input.removePrefix("r2p://").trim().trimEnd('/')
+        val parts = trimmed.split(':')
+        return when (parts.size) {
+            1 -> if (parts[0].isNotBlank()) parts[0] to DEFAULT_PORT else null
+            2 -> {
+                val port = parts[1].toIntOrNull()
+                if (parts[0].isNotBlank() && port != null && port in 1..65535) {
+                    parts[0] to port
+                } else {
+                    null
+                }
             }
+            else -> null
         }
+    }
+
+    private fun friendlyError(error: Throwable): String = when (error) {
+        is FingerprintMismatchException -> "Host certificate does not match the trusted host."
+        is ProtocolException -> when (error.code) {
+            "pairing_busy" -> "Another pairing request is pending on the host."
+            "rate_limited" -> "Too many failed attempts. Wait a minute and try again."
+            "not_paired" -> "The host does not trust this device. Pair again."
+            "auth_failed" -> "The host rejected this device. Pair again."
+            "host_mismatch" -> "The host identity does not match the trusted host."
+            else -> error.message ?: "Protocol error (${error.code})"
+        }
+        is SocketTimeoutException -> "Connection timed out."
+        is ConnectException -> "Could not reach the host."
+        else -> error.message ?: "Unexpected error."
+    }
+
+    override fun onCleared() {
+        discovery.stop()
+        cancelPairingInternal()
+        stopSessionInternal()
+        super.onCleared()
+    }
+
+    companion object {
+        const val DEFAULT_PORT = 47_820
     }
 }

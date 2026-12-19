@@ -19,32 +19,42 @@ an Android client written in Kotlin. It is designed to let a phone discover a PC
 on the same network, pair with it, stream the primary display and system audio,
 and control the desktop or act as a virtual gamepad.
 
-> **Status:** foundation milestone (M1). The Rust host shell and Android client
-> shell build and run with the shared Protobuf v1 code generation and Norte
-> theme. Product features are not implemented yet; see
-> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the planned MVP scope.
+> **Status:** foundation milestone (M2). Local-network discovery, PIN pairing,
+> trusted-device reconnects, encrypted multi-client sessions and host-side
+> permission controls are implemented. Desktop control and streaming arrive in
+> M3; gamepad mode in M4. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for
+> the planned MVP scope.
 
 ## Features
 
-The MVP scope is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
-none of it is implemented yet.
+The MVP scope is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+Implemented in the M2 foundation:
 
-- **Local-network discovery** — mDNS/DNS-SD host discovery with manual IP fallback.
-- **Pairing and trust** — host-approved pairing with a six-digit PIN, trusted
-  device keys, and per-client permissions.
+- **Local-network discovery** — mDNS/DNS-SD host advertisement and Android
+  discovery, with manual IP/port fallback.
+- **Pairing and trust** — host-approved pairing with a six-digit PIN, EC P-256
+  device keys, host certificate pinning and a trusted-device registry.
+- **Encrypted control channel** — TLS/TCP with length-prefixed Protobuf messages
+  and mutual authentication for trusted sessions.
+- **Multi-client sessions** — multiple clients on one host, heartbeats,
+  automatic client reconnection and a host-visible client list.
+- **Permissions and input safety** — per-client mouse, keyboard and gamepad
+  permissions with a single mouse/keyboard owner, mute, kick, trust revocation,
+  global input pause and release of held inputs on disconnect or revocation.
+- **Host tray behavior** — closing the window minimizes it to the tray by
+  default; configurable under **Settings**.
+
+Planned for later milestones (not implemented yet):
+
 - **Desktop control** — trackpad and mouse input, keyboard and text input,
-  modifiers, shortcuts, and media/system keys.
+  modifiers, shortcuts, and media/system keys (M3).
 - **Screen and audio streaming** — primary display capture with H.264 video and
-  Opus system audio.
+  Opus system audio (M3).
 - **Game mode** — per-client XInput virtual gamepad with touch layouts, a layout
-  editor, per-game profiles, sensitivity/deadzone settings, and rumble.
-- **Multi-client sessions** — multiple clients on one host, one mouse/keyboard
-  owner at a time, and up to four gamepad slots.
-- **Session safety** — heartbeat, reconnection, and automatic release of held
-  inputs on disconnect.
+  editor, per-game profiles, sensitivity/deadzone settings, and rumble (M4).
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and the accepted
-[ADRs](docs/adr/) for the full design.
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the accepted
+[ADRs](docs/adr/) and [`protocol/README.md`](protocol/README.md) for the design.
 
 ## Requirements
 
@@ -69,10 +79,14 @@ cd host
 cargo run -p r2p-host
 ```
 
-The host opens the M1 window and adds a tray icon. Closing the window minimizes
-it to the tray by default; change this under **Settings**. Configuration is
-stored in `%APPDATA%\r2p\host.json` and logs in
-`%LOCALAPPDATA%\r2p\logs\host.log`.
+The host opens the window, adds a tray icon and listens on port `47820` (change
+it under **Settings**; applies after restart). Closing the window minimizes it
+to the tray by default; change this under **Settings**. Configuration is stored
+in `%APPDATA%\r2p\host.json`, host identity and trusted devices in
+`%APPDATA%\r2p\`, and logs in `%LOCALAPPDATA%\r2p\logs\host.log`.
+
+Allow **r2p Host** through Windows Firewall on private networks so devices can
+reach port `47820` and discover the host via mDNS (`_r2p._tcp.local.`).
 
 ### Android client
 
@@ -87,7 +101,10 @@ On Windows use `gradlew.bat`. Install the debug APK on a connected device:
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Open **r2p** on the device to see the M1 shell.
+Open **r2p** on the device. On Android 17, grant the local network permission
+when prompted, then scan for hosts or connect by IP. A new host shows a
+six-digit PIN under the host's **Connected** tab; enter it on the phone to pair.
+After pairing, the device reconnects as a trusted host.
 
 ### Docs and mock
 
@@ -102,15 +119,24 @@ also read:
 
 ## Usage
 
-The product features are not implemented yet. The current builds provide the
-foundation shells:
+The M2 foundation provides:
 
-- **Host:** a window with tray icon, placeholder navigation (Session, Connected,
-  Slots, Telemetry) and a **Settings** screen that persists the display name,
-  listen port and "Minimize to tray when closing the window" option.
-- **Android client:** a bottom navigation shell (Hosts, Session, Game, Settings)
-  with placeholder screens and a **Settings** screen that persists the device
-  display name and selected tab.
+- **Host:** **Session** shows listening status and a global **Pause all remote
+  inputs** control. **Connected** shows pending pairing requests with the
+  six-digit PIN, connected clients with G/M/K permission toggles, mute and kick
+  actions, and the trusted-device list with revoke. **Settings** persists the
+  display name, listen port and minimize-to-tray option. **Slots** and
+  **Telemetry** remain placeholders for M4 and M3.
+- **Android client:** **Hosts** scans mDNS/DNS-SD hosts, connects by IP/port,
+  pairs with the host PIN and stores trusted hosts. **Session** shows connection
+  state, latency, permissions, pause/mute notices and the connected-client list,
+  and reconnects automatically after connection loss or a kick. **Settings**
+  persists the display name and lists trusted hosts. **Game** remains a
+  placeholder for M4.
+
+Desktop control, streaming and gamepad input are not implemented yet; the
+interactive mock in [`docs/mock/`](docs/mock/) remains the design reference for
+the planned product flow.
 
 The interactive mock is the design reference for the planned flow:
 

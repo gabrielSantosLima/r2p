@@ -8,9 +8,31 @@ Shared Protocol Buffers v1 schemas for the r2p host and Android client.
 protocol/r2p/v1/
   common.proto   version, device info, capabilities, shared errors
   pairing.proto  host-approved pairing with a six-digit PIN
-  session.proto  handshake, permissions, session state and heartbeat
+  session.proto  handshake, auth challenge, permissions, state and heartbeat
   input.proto    desktop and gamepad input messages
+  control.proto  length-prefixed ControlEnvelope for the TLS/TCP channel
 ```
+
+## Control channel
+
+The control channel is TLS/TCP. Each message is a 4-byte big-endian length
+prefix followed by a serialized `ControlEnvelope` (maximum 1 MiB).
+
+- **Pairing:** the client sends `PairingRequest`; the host shows a six-digit PIN
+  locally and replies with `PairingPending`. The client sends `PairingConfirm`
+  with an HMAC-SHA256 proof bound to the PIN, both nonces, the client public key,
+  the host certificate fingerprint and the device ID. The host replies with
+  `PairingResult` and a matching host proof.
+- **Session:** the client sends `ClientHello`; the host replies with `HostHello`
+  and `AuthChallenge`. The trusted client signs the authentication transcript
+  with its EC P-256 device key and sends `AuthResponse`. The host verifies it
+  against the stored trusted device key before sending `SessionState`.
+- **Keepalive:** `Heartbeat` / `HeartbeatAck`; `DisconnectNotice` explains a
+  kick, revocation or timeout.
+- **TLS identity:** the host uses a self-signed EC P-256 certificate persisted
+  in its config directory. Clients pin the SHA-256 fingerprint of the host
+  certificate learned during pairing. The certificate private key stays on the
+  host; the client device key stays in the Android Keystore.
 
 ## Code generation
 

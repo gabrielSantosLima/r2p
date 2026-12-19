@@ -21,9 +21,7 @@ class MainActivity : ComponentActivity() {
         )
         AppLog.info("app_start", "version" to BuildConfig.VERSION_NAME)
         setContent {
-            val viewModel: ClientViewModel = viewModel(
-                factory = ClientViewModel.factory(applicationContext),
-            )
+            val viewModel: ClientViewModel = viewModel()
             R2pTheme {
                 R2pApp(viewModel)
             }
