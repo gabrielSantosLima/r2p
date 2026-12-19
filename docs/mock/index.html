@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="screen-orientation" content="portrait">
+  <title>r2p · interactive mock</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="topbar">
+    <a class="brand" href="#main" aria-label="r2p mock home">
+      <span class="brand-mark" aria-hidden="true"><span class="win-icon">&#xE7F4;</span></span>
+      <span class="brand-text">r2p <span class="brand-sub">interactive mock</span></span>
+    </a>
+    <div class="topbar-actions">
+      <span class="badge badge-neutral">Sample data</span>
+      <div class="role-switch" role="tablist" aria-label="Mock role">
+        <button type="button" class="role-btn is-active" role="tab" aria-selected="true" id="role-client" data-role="client">Client · Android</button>
+        <button type="button" class="role-btn" role="tab" aria-selected="false" id="role-host" data-role="host">Host · Windows</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" class="page">
+    <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- ================= CLIENT (ANDROID) ================= -->
+    <section id="client-view" class="role-view" aria-label="Android client mock">
+      <div class="client-shell">
+        <div class="client-top">
+          <div>
+            <p class="eyebrow">Android client</p>
+            <h1>r2p</h1>
+          </div>
+          <div class="client-identity">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="client-identity-label">John · Pixel 9</span>
+          </div>
+        </div>
+
+        <div class="client-views">
+          <!-- Hosts view -->
+          <section id="client-hosts" class="client-view is-active" aria-labelledby="hosts-title">
+            <div class="view-head">
+              <div>
+                <p class="eyebrow">Local network</p>
+                <h2 id="hosts-title">Hosts</h2>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-secondary small" id="open-add-host">
+                  <span class="win-icon" aria-hidden="true">&#xE710;</span>Add by IP
+                </button>
+                <button type="button" class="icon-btn" id="scan-hosts" aria-label="Scan local network" title="Scan local network">
+                  <span class="win-icon" aria-hidden="true">&#xE701;</span>
+                </button>
+              </div>
+            </div>
+            <div id="hosts-state" class="hosts-state" aria-live="polite"></div>
+          </section>
+
+          <!-- Session view -->
+          <section id="client-session" class="client-view" aria-labelledby="session-title">
+            <div class="view-head">
+              <div>
+                <p class="eyebrow">Desktop session</p>
+                <h2 id="session-title">Session</h2>
+              </div>
+              <span class="badge badge-neutral" id="session-slot-badge">1080p60</span>
+            </div>
+            <div id="session-state"></div>
+          </section>
+
+          <!-- Gamepad view -->
+          <section id="client-gamepad" class="client-view" aria-labelledby="gamepad-title">
+            <div class="view-head">
+              <div>
+                <p class="eyebrow">Game mode</p>
+                <h2 id="gamepad-title">Gamepad</h2>
+              </div>
+              <button type="button" class="btn btn-secondary small" id="open-layout">
+                <span class="win-icon" aria-hidden="true">&#xE713;</span>Layout
+              </button>
+            </div>
+            <div id="gamepad-state"></div>
+          </section>
+
+          <!-- Settings view -->
+          <section id="client-settings" class="client-view" aria-labelledby="settings-title">
+            <div class="view-head">
+              <div>
+                <p class="eyebrow">Client settings</p>
+                <h2 id="settings-title">Settings</h2>
+              </div>
+            </div>
+            <div class="panel inset">
+              <h3>Device</h3>
+              <form id="device-form" novalidate>
+                <div class="field">
+                  <label for="device-name-input">Device name</label>
+                  <input id="device-name-input" class="input" type="text" maxlength="24" autocomplete="off" aria-describedby="device-name-help device-name-error">
+                  <span id="device-name-help" class="helper">The host shows this name in the connected clients list.</span>
+                  <span id="device-name-error" class="error-text" role="alert" hidden></span>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" class="btn btn-primary" id="device-save">Save device name</button>
+                </div>
+              </form>
+            </div>
+            <div class="panel inset">
+              <h3>Mock controls</h3>
+              <p class="helper">These controls only change the local sample state in this mock.</p>
+              <div class="field">
+                <label for="hosts-state-select">Host discovery state</label>
+                <select id="hosts-state-select" class="select">
+                  <option value="ready">Ready · 2 sample hosts</option>
+                  <option value="loading">Loading · scanning network</option>
+                  <option value="empty">Empty · no hosts found</option>
+                  <option value="error">Error · network scan failed</option>
+                </select>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-secondary" id="reset-demo">Reset sample data</button>
+              </div>
+            </div>
+            <div class="alert alert-info" role="note">
+              <span class="win-icon" aria-hidden="true">&#xE72E;</span>
+              <span>Dark-only Norte design system · Android 17 requires the local network permission at runtime.</span>
+            </div>
+          </section>
+        </div>
+
+        <nav class="client-tabs" aria-label="Client views">
+          <button type="button" class="client-tab is-active" data-client-tab="hosts" aria-current="page">
+            <span class="win-icon" aria-hidden="true">&#xE7F4;</span><span>Hosts</span>
+          </button>
+          <button type="button" class="client-tab" data-client-tab="session">
+            <span class="win-icon" aria-hidden="true">&#xE768;</span><span>Session</span>
+          </button>
+          <button type="button" class="client-tab" data-client-tab="gamepad">
+            <span class="win-icon" aria-hidden="true">&#xE7FC;</span><span>Game</span>
+          </button>
+          <button type="button" class="client-tab" data-client-tab="settings">
+            <span class="win-icon" aria-hidden="true">&#xE713;</span><span>Settings</span>
+          </button>
+        </nav>
+      </div>
+    </section>
+
+    <!-- ================= HOST (WINDOWS) ================= -->
+    <section id="host-view" class="role-view is-hidden" aria-label="Windows host mock">
+      <div class="host-window">
+        <div class="window-bar">
+          <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span class="window-title">r2p host · DESKTOP-R2P · Windows 11</span>
+          <span class="badge badge-success" id="host-inputs-badge">Inputs active</span>
+        </div>
+        <div class="host-shell">
+          <aside class="host-sidebar" aria-label="Host views">
+            <div class="host-brand">
+              <span class="brand-mark small" aria-hidden="true"><span class="win-icon">&#xE7F4;</span></span>
+              <span>r2p host</span>
+            </div>
+            <nav class="host-nav-list" role="tablist" aria-label="Host sections">
+              <button type="button" class="host-nav is-active" role="tab" aria-selected="true" data-host-tab="clients">
+                <span class="win-icon" aria-hidden="true">&#xE7F4;</span>Session
+              </button>
+              <button type="button" class="host-nav" role="tab" aria-selected="false" data-host-tab="slots">
+                <span class="win-icon" aria-hidden="true">&#xE7FC;</span>Slots
+              </button>
+              <button type="button" class="host-nav" role="tab" aria-selected="false" data-host-tab="telemetry">
+                <span class="win-icon" aria-hidden="true">&#xE701;</span>Telemetry
+              </button>
+              <button type="button" class="host-nav" role="tab" aria-selected="false" data-host-tab="host-settings">
+                <span class="win-icon" aria-hidden="true">&#xE713;</span>Settings
+              </button>
+            </nav>
+            <div class="host-sidebar-footer">
+              <span class="nav-status"><span class="status-dot" aria-hidden="true"></span>Online · LAN</span>
+              <button type="button" class="btn btn-secondary small" id="pause-inputs">
+                <span class="win-icon" aria-hidden="true">&#xE769;</span><span id="pause-inputs-label">Pause inputs</span>
+              </button>
+            </div>
+          </aside>
+
+          <div class="host-main">
+            <header class="host-header">
+              <div>
+                <p class="eyebrow">Host active</p>
+                <h1>DESKTOP-R2P</h1>
+                <p class="helper">Windows 11 · 192.168.1.8 · Paired</p>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-primary" id="start-game-mode">
+                  <span class="win-icon" aria-hidden="true">&#xE7FC;</span>Start game mode
+                </button>
+              </div>
+            </header>
+
+            <div id="host-paused-alert" class="alert alert-warning compact" role="status" hidden>
+              <span class="win-icon" aria-hidden="true">&#xE769;</span>
+              <span>All remote inputs are paused by the host. Permissions are locked until inputs resume.</span>
+            </div>
+
+            <!-- Host: session/clients -->
+            <section id="host-clients" class="host-view is-active" role="tabpanel" aria-labelledby="host-clients-title">
+              <div class="host-grid-2">
+                <section class="panel inset">
+                  <div class="panel-head">
+                    <h2 id="host-clients-title">Connected clients</h2>
+                    <span class="badge badge-neutral" id="host-clients-count">0 clients</span>
+                  </div>
+                  <div id="host-clients-list"></div>
+                </section>
+                <section class="panel inset" aria-labelledby="host-pending-title">
+                  <div class="panel-head">
+                    <h2 id="host-pending-title">Approve connection</h2>
+                    <span class="badge badge-warning" id="host-pending-badge">Waiting for PIN</span>
+                  </div>
+                  <div id="host-pending-state"></div>
+                </section>
+              </div>
+            </section>
+
+            <!-- Host: slots -->
+            <section id="host-slots" class="host-view" role="tabpanel" aria-labelledby="host-slots-title">
+              <section class="panel inset">
+                <div class="panel-head">
+                  <h2 id="host-slots-title">Gamepad slots</h2>
+                  <span class="badge badge-neutral">XInput · 4 slots</span>
+                </div>
+                <p class="helper">Host physical controllers take the first slots; clients fill the next slots in connection order.</p>
+                <div id="host-slots-grid" class="slot-grid"></div>
+              </section>
+            </section>
+
+            <!-- Host: telemetry -->
+            <section id="host-telemetry" class="host-view" role="tabpanel" aria-labelledby="host-telemetry-title">
+              <section class="panel inset">
+                <div class="panel-head">
+                  <h2 id="host-telemetry-title">Session telemetry</h2>
+                  <button type="button" class="btn btn-secondary small" id="refresh-metrics">Refresh metrics</button>
+                </div>
+                <div id="host-telemetry-grid" class="telemetry-grid"></div>
+                <div id="host-network-warning" class="alert alert-warning compact" role="status">
+                  <span class="win-icon" aria-hidden="true">&#xE7BA;</span>
+                  <span>2% packet loss detected; bitrate adjusted to 6.5 Mbps.</span>
+                </div>
+              </section>
+            </section>
+
+            <!-- Host: settings -->
+            <section id="host-settings" class="host-view" role="tabpanel" aria-labelledby="host-settings-title">
+              <div class="host-grid-2">
+                <section class="panel inset">
+                  <h2 id="host-settings-title">Mock controls</h2>
+                  <p class="helper">These controls only change the local sample state in this mock.</p>
+                  <div class="field">
+                    <label for="host-discovery-select">Client host discovery state</label>
+                    <select id="host-discovery-select" class="select">
+                      <option value="ready">Ready · 2 sample hosts</option>
+                      <option value="loading">Loading · scanning network</option>
+                      <option value="empty">Empty · no hosts found</option>
+                      <option value="error">Error · network scan failed</option>
+                    </select>
+                  </div>
+                  <div class="inline-actions">
+                    <button type="button" class="btn btn-secondary" id="host-reset-demo">Reset sample data</button>
+                  </div>
+                </section>
+                <section class="panel inset">
+                  <h2>Security and helper</h2>
+                  <div class="alert alert-info" role="note">
+                    <span class="win-icon" aria-hidden="true">&#xE72E;</span>
+                    <span><strong>HIDMaestro on demand.</strong> Entering game mode starts the elevated helper via UAC; it exits when game mode ends.</span>
+                  </div>
+                  <p class="helper">Dark-only Norte design system. Sample data only; no network calls or real credentials.</p>
+                </section>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= DIALOGS ================= -->
+  <dialog id="dialog-add-host" class="modal" aria-labelledby="add-host-title">
+    <form id="add-host-form" method="dialog" novalidate>
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Local network</p>
+          <h2 id="add-host-title">Add host by IP</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+          <span class="win-icon" aria-hidden="true">&#xE711;</span>
+        </button>
+      </div>
+      <p class="helper">Use a sample address like <code>192.168.1.42</code>. No network request is made.</p>
+      <div class="field">
+        <label for="add-host-ip">Host IP address</label>
+        <input id="add-host-ip" class="input" type="text" inputmode="decimal" placeholder="192.168.1.42" autocomplete="off" aria-describedby="add-host-error">
+        <span id="add-host-error" class="error-text" role="alert" hidden></span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog>Cancel</button>
+        <button type="button" class="btn btn-primary" id="add-host-submit">Add host</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-pair" class="modal" aria-labelledby="pair-title">
+    <form id="pair-form" method="dialog" novalidate>
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Pairing</p>
+          <h2 id="pair-title">Approve connection</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+          <span class="win-icon" aria-hidden="true">&#xE711;</span>
+        </button>
+      </div>
+      <p class="helper" id="pair-host-label">Pair with NOTE-R2P.</p>
+      <div class="pin-box">
+        <span class="pin-label">Pairing PIN</span>
+        <strong class="pin-display" aria-hidden="true">482 913</strong>
+      </div>
+      <p class="helper">Sample PIN: <code>482913</code>. Use <code>000000</code> to preview an expired PIN.</p>
+      <div class="field">
+        <label for="pair-pin-input">Six-digit PIN from the host</label>
+        <input id="pair-pin-input" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-describedby="pair-pin-error">
+        <span id="pair-pin-error" class="error-text" role="alert" hidden></span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog>Cancel</button>
+        <button type="button" class="btn btn-primary" id="pair-submit">Pair device</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-confirm" class="modal" aria-labelledby="confirm-title">
+    <div class="modal-head">
+      <div>
+        <p class="eyebrow">Confirm action</p>
+        <h2 id="confirm-title">Are you sure?</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+        <span class="win-icon" aria-hidden="true">&#xE711;</span>
+      </button>
+    </div>
+    <p id="confirm-message" class="helper"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-close-dialog>Cancel</button>
+      <button type="button" class="btn btn-destructive" id="confirm-action">Confirm</button>
+    </div>
+  </dialog>
+
+  <dialog id="dialog-keyboard" class="modal" aria-labelledby="keyboard-title">
+    <form id="keyboard-form" method="dialog" novalidate>
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Keyboard</p>
+          <h2 id="keyboard-title">Send text to host</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+          <span class="win-icon" aria-hidden="true">&#xE711;</span>
+        </button>
+      </div>
+      <p class="helper">This sends a fake text event in the mock; nothing leaves the browser.</p>
+      <div class="field">
+        <label for="keyboard-text-input">Text</label>
+        <input id="keyboard-text-input" class="input" type="text" placeholder="Type a message" autocomplete="off" aria-describedby="keyboard-text-error">
+        <span id="keyboard-text-error" class="error-text" role="alert" hidden></span>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog>Cancel</button>
+        <button type="button" class="btn btn-primary" id="keyboard-submit">Send text</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-layout" class="modal" aria-labelledby="layout-title">
+    <form id="layout-form" method="dialog" novalidate>
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">Gamepad</p>
+          <h2 id="layout-title">Layout editor</h2>
+        </div>
+        <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+          <span class="win-icon" aria-hidden="true">&#xE711;</span>
+        </button>
+      </div>
+      <p class="helper">Choose a sample touch layout preset for this device.</p>
+      <div class="field">
+        <label for="layout-select">Touch layout</label>
+        <select id="layout-select" class="select">
+          <option value="Default">Default · sticks + ABXY</option>
+          <option value="FPS">FPS · sticks + face buttons</option>
+          <option value="Racing">Racing · triggers + steering</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close-dialog>Cancel</button>
+        <button type="button" class="btn btn-primary" id="layout-save">Save layout</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dialog-quick-menu" class="modal" aria-labelledby="quick-menu-title">
+    <div class="modal-head">
+      <div>
+        <p class="eyebrow">Connected</p>
+        <h2 id="quick-menu-title">Quick menu</h2>
+      </div>
+      <button type="button" class="icon-btn" data-close-dialog aria-label="Close">
+        <span class="win-icon" aria-hidden="true">&#xE711;</span>
+      </button>
+    </div>
+    <div class="quick-menu-body">
+      <p class="helper">Portrait orientation is locked while connected. The stream stays full-screen; only the controls you need are shown.</p>
+      <div class="quick-menu-list">
+        <button type="button" class="btn btn-secondary" id="quick-hosts">
+          <span class="win-icon" aria-hidden="true">&#xE7F4;</span>Hosts
+        </button>
+        <button type="button" class="btn btn-secondary" id="quick-settings">
+          <span class="win-icon" aria-hidden="true">&#xE713;</span>Settings
+        </button>
+        <button type="button" class="btn btn-secondary" id="quick-layout">
+          <span class="win-icon" aria-hidden="true">&#xE7FC;</span>Gamepad layout
+        </button>
+        <button type="button" class="btn btn-destructive" id="quick-disconnect">
+          <span class="win-icon" aria-hidden="true">&#xE72E;</span>Disconnect
+        </button>
+        <button type="button" class="btn btn-ghost" id="quick-host-panel">Open Host panel (mock)</button>
+        <button type="button" class="btn btn-ghost" id="quick-reset">Reset sample data</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>

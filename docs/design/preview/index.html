@@ -100,7 +100,7 @@
         </article>
 
         <article class="device-card">
-          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Desktop session + stream</span></div>
+          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Portrait session · immersive</span></div>
           <div class="phone-frame">
             <div class="phone-notch" aria-hidden="true"></div>
             <div class="phone-screen stream-screen">
@@ -108,25 +108,15 @@
                 <div class="stream-grid"></div>
                 <span>DESKTOP-R2P</span>
               </div>
-              <div class="stream-topbar">
-                <button type="button" class="overlay-btn" aria-label="Menu"><span class="win-icon" aria-hidden="true">&#xE76B;</span></button>
-                <div class="stream-pills">
-                  <span class="stream-pill mono">RTT 3,4 ms</span>
-                  <span class="stream-pill mono">1080p60</span>
-                </div>
-                <button type="button" class="overlay-btn danger" aria-label="Disconnect"><span class="win-icon" aria-hidden="true">&#xE72E;</span></button>
+              <div class="stream-topbar compact">
+                <button type="button" class="overlay-btn" aria-label="Quick menu"><span class="win-icon" aria-hidden="true">&#xE700;</span></button>
+                <span class="stream-pill mono">RTT 3.4 ms · 1080p60</span>
               </div>
-              <div class="stream-toast"><span class="win-icon" aria-hidden="true">&#xE7BA;</span><span>Stable network · decode 18.7 ms</span></div>
-              <div class="stream-controls">
-                <div class="trackpad-zone">
-                  <span class="trackpad-hint">Trackpad · drag to move</span>
-                  <div class="trackpad-dots" aria-hidden="true"></div>
-                </div>
-                <div class="stream-control-row">
-                  <button type="button" class="stream-key">Left click</button>
-                  <button type="button" class="stream-key">Right click</button>
-                  <button type="button" class="stream-key"><span class="win-icon" aria-hidden="true">&#xE765;</span>Keyboard</button>
-                  <button type="button" class="stream-key primary"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>Game</button>
+              <div class="stream-bottom">
+                <div class="stream-dock" role="group" aria-label="Session controls">
+                  <button type="button" class="dock-btn"><span class="win-icon" aria-hidden="true">&#xE962;</span>Mouse</button>
+                  <button type="button" class="dock-btn"><span class="win-icon" aria-hidden="true">&#xE765;</span>Keyboard</button>
+                  <button type="button" class="dock-btn primary"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>Game</button>
                 </div>
               </div>
             </div>
@@ -134,17 +124,17 @@
         </article>
 
         <article class="device-card">
-          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Game mode · gamepad P1</span></div>
+          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Portrait game mode · P1</span></div>
           <div class="phone-frame">
             <div class="phone-notch" aria-hidden="true"></div>
             <div class="phone-screen gamepad-screen">
               <div class="stream-surface gamepad-bg" aria-hidden="true">
                 <div class="stream-grid"></div>
               </div>
-              <div class="gamepad-top">
+              <div class="gamepad-top compact">
+                <button type="button" class="overlay-btn" aria-label="Quick menu"><span class="win-icon" aria-hidden="true">&#xE700;</span></button>
                 <span class="badge badge-success">P1 · John</span>
-                <span class="stream-pill mono">RTT 3,4 ms</span>
-                <button type="button" class="overlay-btn" aria-label="Editar layout"><span class="win-icon" aria-hidden="true">&#xE713;</span></button>
+                <button type="button" class="overlay-btn" aria-label="Gamepad layout"><span class="win-icon" aria-hidden="true">&#xE713;</span></button>
               </div>
               <div class="gamepad-layer" aria-label="Gamepad controls">
                 <div class="pad-triggers"><span class="pad-trigger">L2</span><span class="pad-trigger">R2</span></div>
@@ -165,10 +155,6 @@
                   </div>
                   <div class="pad-stick" aria-hidden="true"><span></span></div>
                 </div>
-              </div>
-              <div class="gamepad-footer">
-                <span class="badge badge-neutral">Slot P1</span>
-                <span class="helper">Remote keyboard/mouse disabled</span>
               </div>
             </div>
           </div>

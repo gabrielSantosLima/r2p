@@ -789,6 +789,8 @@ input[type="radio"] {
 .mobile-host .badge {
   grid-column: 3;
   grid-row: 1;
+  justify-self: end;
+  width: fit-content;
   font-size: 9px;
   min-height: 20px;
   padding: 1px 6px;
@@ -891,6 +893,54 @@ input[type="radio"] {
   justify-content: space-between;
   gap: 6px;
   padding: 14px 10px 0;
+}
+
+.stream-topbar.compact,
+.gamepad-top.compact {
+  padding: 12px 10px 0;
+}
+
+.stream-bottom {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 10px 12px;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--color-bg) 88%, transparent) 55%);
+}
+
+.stream-dock {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  border: var(--border-width) solid color-mix(in srgb, var(--color-border-strong) 80%, transparent);
+  background: color-mix(in srgb, var(--color-surface) 80%, transparent);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  backdrop-filter: blur(10px);
+}
+
+.dock-btn .win-icon {
+  font-size: 16px;
+}
+
+.dock-btn.primary {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  border-color: transparent;
 }
 
 .overlay-btn {
