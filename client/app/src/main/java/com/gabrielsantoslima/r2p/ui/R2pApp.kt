@@ -13,12 +13,15 @@ import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +38,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -72,11 +76,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -756,6 +763,8 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
     var showKeyboard by remember { mutableStateOf(false) }
     var showGamepadSettings by remember { mutableStateOf(false) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
+    var showMetrics by remember { mutableStateOf(false) }
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     BackHandler(
         enabled = state.gamepadEditingLayout ||
@@ -866,72 +875,96 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 session = session,
                 viewModel = viewModel,
             )
+        } else if (showTrackpad) {
+            TrackpadOverlay(
+                viewModel = viewModel,
+                onClose = { showTrackpad = false },
+            )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (state.gamepadMode) {
-                Spacer(Modifier.weight(1f))
-                OverlayIconButton(
-                    iconRes = R.drawable.ic_menu,
-                    contentDescription = "Quick menu",
+        if (!(showKeyboard && imeVisible)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    showQuickMenu = true
+                    if (state.gamepadMode) {
+                        Spacer(Modifier.weight(1f))
+                        OverlayIconButton(
+                            iconRes = R.drawable.ic_menu,
+                            contentDescription = "Quick menu",
+                        ) {
+                            showQuickMenu = true
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        GamepadSlotBadge(session.state.permissions.gamepad, session.state.permissions.gamepadSlot)
+                        Spacer(Modifier.width(8.dp))
+                        OverlayIconButton(
+                            iconRes = R.drawable.ic_settings,
+                            contentDescription = "Gamepad settings",
+                        ) {
+                            showGamepadSettings = true
+                        }
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        OverlayIconButton(
+                            iconRes = R.drawable.ic_menu,
+                            contentDescription = "Quick menu",
+                        ) {
+                            showQuickMenu = true
+                        }
+                        Spacer(Modifier.weight(1f))
+                        MetricsToggle(
+                            latencyMs = session.latencyMs,
+                            media = media,
+                            expanded = showMetrics,
+                            onClick = { showMetrics = !showMetrics },
+                        )
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                GamepadSlotBadge(session.state.permissions.gamepad, session.state.permissions.gamepadSlot)
-                Spacer(Modifier.width(8.dp))
-                OverlayIconButton(
-                    iconRes = R.drawable.ic_settings,
-                    contentDescription = "Gamepad settings",
-                ) {
-                    showGamepadSettings = true
+                if (!state.gamepadMode && showMetrics) {
+                    Spacer(Modifier.height(6.dp))
+                    MetricsPanel(
+                        latencyMs = session.latencyMs,
+                        media = media,
+                        modifier = Modifier.align(Alignment.End),
+                    )
                 }
-                Spacer(Modifier.weight(1f))
-            } else {
-                OverlayIconButton(
-                    iconRes = R.drawable.ic_menu,
-                    contentDescription = "Quick menu",
-                ) {
-                    showQuickMenu = true
-                }
-                Spacer(Modifier.weight(1f))
-                TelemetryPill(session.latencyMs, media)
             }
         }
 
-        if (!state.gamepadMode && !showTrackpad && !showKeyboard) {
+        if (!state.gamepadMode) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .padding(bottom = 12.dp)
                     .clip(RoundedCornerShape(NorteRadius.Pill))
-                    .background(NorteColors.SurfaceOverlay.copy(alpha = 0.88f))
-                    .border(1.dp, NorteColors.Border, RoundedCornerShape(NorteRadius.Pill))
+                    .background(NorteColors.Surface)
+                    .border(1.dp, NorteColors.BorderStrong, RoundedCornerShape(NorteRadius.Pill))
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 DockButton(
                     iconRes = R.drawable.ic_mouse,
                     label = "Mouse",
-                    active = false,
+                    active = showTrackpad,
                 ) {
                     showKeyboard = false
-                    showTrackpad = true
+                    showTrackpad = !showTrackpad
                 }
                 DockButton(
                     iconRes = R.drawable.ic_keyboard,
                     label = "Keyboard",
-                    active = false,
+                    active = showKeyboard,
                 ) {
                     showTrackpad = false
-                    showKeyboard = true
+                    showKeyboard = !showKeyboard
                 }
                 DockButton(
                     iconRes = R.drawable.ic_gamepad,
@@ -945,25 +978,19 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             }
         }
 
-        if (showTrackpad) {
-            TrackpadPanel(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(8.dp),
-                viewModel = viewModel,
-                onClose = { showTrackpad = false },
-            )
-        }
-
         if (showKeyboard) {
             KeyboardPanel(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
                     .imePadding()
-                    .padding(8.dp),
+                    .padding(
+                        start = 12.dp,
+                        end = 12.dp,
+                        bottom = if (imeVisible) 8.dp else 76.dp,
+                    ),
                 viewModel = viewModel,
+                imeVisible = imeVisible,
                 onClose = { showKeyboard = false },
             )
         }
@@ -976,6 +1003,8 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 onDismiss = { showQuickMenu = false },
                 onEnterGamepadMode = {
                     showQuickMenu = false
+                    showTrackpad = false
+                    showKeyboard = false
                     viewModel.enterGamepadMode()
                 },
                 onExitGamepadMode = {
@@ -1079,25 +1108,89 @@ private fun OverlayIconButton(
 }
 
 @Composable
-private fun TelemetryPill(latencyMs: Long?, media: MediaStats) {
-    val shape = RoundedCornerShape(NorteRadius.Pill)
+private fun MetricsToggle(
+    latencyMs: Long?,
+    media: MediaStats,
+    expanded: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(NorteRadius.Md)
     val rtt = latencyMs?.let { "$it ms" } ?: "—"
-    val text = if (media.fps > 0) {
-        "RTT $rtt  ${media.fps} fps"
-    } else {
-        "RTT $rtt"
-    }
-    Box(
+    Row(
         modifier = Modifier
             .clip(shape)
             .background(NorteColors.SurfaceOverlay.copy(alpha = 0.86f))
-            .border(1.dp, NorteColors.Border, shape)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .border(1.dp, if (expanded) NorteColors.Accent else NorteColors.Border, shape)
+            .clickable(onClick = onClick)
+            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
-            text = text,
+            text = "RTT $rtt",
             color = NorteColors.Text,
             style = MaterialTheme.typography.labelSmall,
+            fontFamily = FontFamily.Monospace,
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_down),
+            contentDescription = if (expanded) "Collapse metrics" else "Expand metrics",
+            tint = NorteColors.TextMuted,
+            modifier = Modifier.size(16.dp).then(
+                if (expanded) Modifier.rotate(180f) else Modifier,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun MetricsPanel(
+    latencyMs: Long?,
+    media: MediaStats,
+    modifier: Modifier = Modifier,
+) {
+    val shape = RoundedCornerShape(NorteRadius.Lg)
+    val rtt = latencyMs?.let { "$it ms" } ?: "—"
+    val fps = if (media.fps > 0) "${media.fps}" else "—"
+    val p50 = media.e2eP50Ms?.let { String.format(Locale.US, "%.0f ms", it) } ?: "—"
+    val p95 = media.e2eP95Ms?.let { String.format(Locale.US, "%.0f ms", it) } ?: "—"
+    val bitrate = if (media.bitrateKbps > 0) {
+        String.format(Locale.US, "%.1f Mbps", media.bitrateKbps / 1000.0)
+    } else {
+        "—"
+    }
+    val loss = if (media.active) "${media.lossPermille / 10.0}%" else "—"
+    Column(
+        modifier = modifier
+            .width(220.dp)
+            .clip(shape)
+            .background(NorteColors.SurfaceOverlay.copy(alpha = 0.94f))
+            .border(1.dp, NorteColors.Border, shape)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        MetricRow("RTT", rtt)
+        MetricRow("FPS", fps)
+        MetricRow("E2E p50", p50)
+        MetricRow("E2E p95", p95)
+        MetricRow("Bitrate", bitrate)
+        MetricRow("Loss", loss)
+    }
+}
+
+@Composable
+private fun MetricRow(label: String, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = NorteColors.TextMuted,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.labelSmall,
+            color = NorteColors.Text,
             fontFamily = FontFamily.Monospace,
         )
     }
@@ -1268,53 +1361,48 @@ private fun QuickMenuDialog(
 }
 
 @Composable
-private fun TrackpadPanel(
-    modifier: Modifier,
+private fun TrackpadOverlay(
     viewModel: ClientViewModel,
     onClose: () -> Unit,
 ) {
     var holdLeft by remember { mutableStateOf(false) }
-    DisposableEffect(Unit) {
-        onDispose {
-            if (holdLeft) viewModel.sendMouseButton(1, false)
+    var leftDown by remember { mutableStateOf(false) }
+    var rightDown by remember { mutableStateOf(false) }
+    var showHint by remember { mutableStateOf(true) }
+    val hintAlpha by animateFloatAsState(
+        targetValue = if (showHint) 1f else 0f,
+        animationSpec = tween(350),
+        label = "trackpadHint",
+    )
+    LaunchedEffect(Unit) {
+        delay(5000)
+        showHint = false
+    }
+    fun releaseAll() {
+        if (leftDown) {
+            leftDown = false
+            viewModel.sendMouseButton(1, false)
+        }
+        if (rightDown) {
+            rightDown = false
+            viewModel.sendMouseButton(2, false)
+        }
+        if (holdLeft) {
+            holdLeft = false
+            viewModel.sendMouseButton(1, false)
         }
     }
-    val shape = RoundedCornerShape(NorteRadius.Lg)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(NorteColors.SurfaceOverlay.copy(alpha = 0.96f))
-            .border(1.dp, NorteColors.Border, shape)
-            .padding(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Trackpad",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = {
-                if (holdLeft) {
-                    viewModel.sendMouseButton(1, false)
-                    holdLeft = false
-                }
-                onClose()
-            }) {
-                Text("Close")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
+    DisposableEffect(Unit) {
+        onDispose { releaseAll() }
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp)
-                .clip(RoundedCornerShape(NorteRadius.Md))
-                .background(NorteColors.Surface)
-                .border(1.dp, NorteColors.BorderStrong, RoundedCornerShape(NorteRadius.Md))
+                .fillMaxSize()
                 .pointerInput(viewModel) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        showHint = false
                         var lastCentroid = down.position
                         var lastTwoFingerY: Float? = null
                         var pointerCount = 1
@@ -1358,59 +1446,199 @@ private fun TrackpadPanel(
                         }
                     }
                 },
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "Drag to move. Two fingers to scroll. Tap to click.",
-                color = NorteColors.TextMuted,
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        )
+        if (hintAlpha > 0.01f) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .navigationBarsPadding()
+                    .padding(start = 16.dp, bottom = 84.dp)
+                    .alpha(hintAlpha)
+                    .clip(RoundedCornerShape(NorteRadius.Pill))
+                    .background(NorteColors.SurfaceOverlay.copy(alpha = 0.72f))
+                    .border(1.dp, NorteColors.Border, RoundedCornerShape(NorteRadius.Pill))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "Drag to move. Two fingers to scroll. Tap to click.",
+                    color = NorteColors.TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    viewModel.sendMouseButton(1, true)
-                    viewModel.sendMouseButton(1, false)
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 16.dp, bottom = 84.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TrackpadControlButton(
+                label = "Left",
+                active = leftDown || holdLeft,
+                onPress = {
+                    if (!holdLeft) {
+                        leftDown = true
+                        viewModel.sendMouseButton(1, true)
+                    }
                 },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Left")
-            }
-            OutlinedButton(
-                onClick = {
+                onRelease = {
+                    if (leftDown) {
+                        leftDown = false
+                        viewModel.sendMouseButton(1, false)
+                    }
+                },
+            )
+            TrackpadControlButton(
+                label = "Right",
+                active = rightDown,
+                onPress = {
+                    rightDown = true
                     viewModel.sendMouseButton(2, true)
-                    viewModel.sendMouseButton(2, false)
                 },
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Right")
-            }
-            OutlinedButton(
-                onClick = {
+                onRelease = {
+                    if (rightDown) {
+                        rightDown = false
+                        viewModel.sendMouseButton(2, false)
+                    }
+                },
+            )
+            TrackpadControlButton(
+                label = if (holdLeft) "Holding" else "Hold",
+                active = holdLeft,
+                onPress = {
                     holdLeft = !holdLeft
                     viewModel.sendMouseButton(1, holdLeft)
                 },
-                modifier = Modifier.weight(1f),
-                colors = if (holdLeft) {
-                    ButtonDefaults.outlinedButtonColors(contentColor = NorteColors.Accent)
-                } else {
-                    ButtonDefaults.outlinedButtonColors()
+                onRelease = {},
+            )
+            TrackpadCloseButton(
+                onClick = {
+                    releaseAll()
+                    onClose()
                 },
-            ) {
-                Text(if (holdLeft) "Holding" else "Hold")
-            }
+            )
         }
     }
 }
 
 @Composable
-private fun SmallKeyButton(label: String, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+private fun TrackpadControlButton(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onPress: () -> Unit,
+    onRelease: () -> Unit,
+) {
+    val shape = RoundedCornerShape(NorteRadius.Md)
+    Box(
+        modifier = modifier
+            .height(48.dp)
+            .clip(shape)
+            .background(
+                if (active) {
+                    NorteColors.Accent
+                } else {
+                    NorteColors.SurfaceOverlay.copy(alpha = 0.80f)
+                },
+            )
+            .border(1.dp, if (active) NorteColors.Accent else NorteColors.BorderStrong, shape)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        onPress()
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            onRelease()
+                        }
+                    },
+                )
+            }
+            .padding(horizontal = 18.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(
+            text = label,
+            color = if (active) NorteColors.AccentContrast else NorteColors.Text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
+private fun TrackpadCloseButton(onClick: () -> Unit) {
+    val shape = CircleShape
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(shape)
+            .background(NorteColors.SurfaceOverlay.copy(alpha = 0.80f))
+            .border(1.dp, NorteColors.BorderStrong, shape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_close),
+            contentDescription = "Close trackpad",
+            tint = NorteColors.Text,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+@Composable
+private fun SmallKeyButton(label: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(NorteRadius.Md)
+    Box(
+        modifier = Modifier
+            .height(38.dp)
+            .clip(shape)
+            .background(NorteColors.SurfaceRaised)
+            .border(1.dp, NorteColors.BorderStrong, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = NorteColors.Text,
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ModifierChip(
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(NorteRadius.Md)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(
+                if (active) NorteColors.Accent.copy(alpha = 0.2f) else NorteColors.SurfaceRaised,
+            )
+            .border(
+                1.dp,
+                if (active) NorteColors.Accent else NorteColors.BorderStrong,
+                shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            color = if (active) NorteColors.Text else NorteColors.TextMuted,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }
 
@@ -1418,6 +1646,7 @@ private fun SmallKeyButton(label: String, onClick: () -> Unit) {
 private fun KeyboardPanel(
     modifier: Modifier,
     viewModel: ClientViewModel,
+    imeVisible: Boolean,
     onClose: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
@@ -1428,41 +1657,70 @@ private fun KeyboardPanel(
         }
         heldModifiers.clear()
     }
+    fun toggleModifier(code: String) {
+        if (code in heldModifiers) {
+            viewModel.sendKey(code, false)
+            heldModifiers.remove(code)
+        } else {
+            viewModel.sendKey(code, true)
+            heldModifiers.add(code)
+        }
+    }
     DisposableEffect(Unit) {
         onDispose { releaseModifiers() }
     }
     val shape = RoundedCornerShape(NorteRadius.Lg)
+    val sendColors = ButtonDefaults.buttonColors(
+        disabledContainerColor = NorteColors.Border,
+        disabledContentColor = NorteColors.TextMuted,
+    )
+    val modifiers = listOf(
+        "Ctrl" to "ControlLeft",
+        "Alt" to "AltLeft",
+        "Shift" to "ShiftLeft",
+        "Win" to "MetaLeft",
+    )
+    val keys = listOf(
+        "Tab" to "Tab",
+        "Enter" to "Enter",
+        "Esc" to "Escape",
+        "Backspace" to "Backspace",
+        "Space" to "Space",
+        "Delete" to "Delete",
+    )
+    val extraKeys = listOf(
+        "F4" to "F4",
+        "A" to "KeyA",
+        "C" to "KeyC",
+        "V" to "KeyV",
+        "Z" to "KeyZ",
+    )
+    val media = listOf(
+        "Vol-" to "VolumeDown",
+        "Vol+" to "VolumeUp",
+        "Mute" to "VolumeMute",
+        "Play/Pause" to "MediaPlayPause",
+        "Next" to "MediaTrackNext",
+        "Prev" to "MediaTrackPrevious",
+    )
     Column(
         modifier = modifier
+            .widthIn(max = 720.dp)
             .fillMaxWidth()
             .clip(shape)
-            .background(NorteColors.SurfaceOverlay.copy(alpha = 0.96f))
-            .border(1.dp, NorteColors.Border, shape)
-            .padding(12.dp)
-            .verticalScroll(rememberScrollState()),
+            .background(NorteColors.Surface)
+            .border(1.dp, NorteColors.BorderStrong, shape)
+            .padding(if (imeVisible) 8.dp else 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "Keyboard",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = {
-                releaseModifiers()
-                onClose()
-            }) {
-                Text("Close")
-            }
-        }
-        Spacer(Modifier.height(8.dp))
         Row(
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = { Text("Text") },
+                placeholder = { Text("Text") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 colors = norteTextFieldColors(),
@@ -1473,129 +1731,126 @@ private fun KeyboardPanel(
                     text = ""
                 },
                 enabled = text.isNotEmpty(),
+                modifier = Modifier.height(56.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp),
+                colors = sendColors,
             ) {
                 Text("Send")
             }
+            TextButton(
+                onClick = {
+                    releaseModifiers()
+                    onClose()
+                },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+            ) {
+                Text("Close")
+            }
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "MODIFIERS",
-            style = MaterialTheme.typography.labelSmall,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            for ((label, code) in listOf(
-                "Ctrl" to "ControlLeft",
-                "Alt" to "AltLeft",
-                "Shift" to "ShiftLeft",
-                "Win" to "MetaLeft",
-            )) {
-                val active = code in heldModifiers
-                val buttonShape = RoundedCornerShape(NorteRadius.Md)
-                Box(
+        Spacer(Modifier.height(if (imeVisible) 6.dp else 4.dp))
+        if (imeVisible) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for ((label, code) in modifiers) {
+                    ModifierChip(
+                        label = label,
+                        active = code in heldModifiers,
+                        modifier = Modifier.height(36.dp),
+                    ) { toggleModifier(code) }
+                }
+                for ((label, code) in keys) {
+                    SmallKeyButton(label) {
+                        viewModel.sendKey(code, true)
+                        viewModel.sendKey(code, false)
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(122.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(buttonShape)
-                        .background(
-                            if (active) NorteColors.Accent.copy(alpha = 0.2f) else NorteColors.SurfaceRaised,
-                        )
-                        .border(
-                            1.dp,
-                            if (active) NorteColors.Accent else NorteColors.BorderStrong,
-                            buttonShape,
-                        )
-                        .clickable {
-                            if (active) {
-                                viewModel.sendKey(code, false)
-                                heldModifiers.remove(code)
-                            } else {
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for ((label, code) in modifiers) {
+                            ModifierChip(
+                                label = label,
+                                active = code in heldModifiers,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(38.dp),
+                            ) { toggleModifier(code) }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        SmallKeyButton("Alt+Tab") {
+                            viewModel.sendShortcut(listOf("AltLeft"), "Tab")
+                        }
+                        SmallKeyButton("Alt+F4") {
+                            viewModel.sendShortcut(listOf("AltLeft"), "F4")
+                        }
+                        SmallKeyButton("Ctrl+C") {
+                            viewModel.sendShortcut(listOf("ControlLeft"), "KeyC")
+                        }
+                        SmallKeyButton("Ctrl+V") {
+                            viewModel.sendShortcut(listOf("ControlLeft"), "KeyV")
+                        }
+                    }
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for ((label, code) in keys) {
+                            SmallKeyButton(label) {
                                 viewModel.sendKey(code, true)
-                                heldModifiers.add(code)
+                                viewModel.sendKey(code, false)
                             }
                         }
-                        .padding(vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        color = if (active) NorteColors.Text else NorteColors.TextMuted,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for ((label, code) in extraKeys) {
+                            SmallKeyButton(label) {
+                                viewModel.sendKey(code, true)
+                                viewModel.sendKey(code, false)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        for ((label, code) in media) {
+                            SmallKeyButton(label) { viewModel.sendMediaKey(code) }
+                        }
+                    }
                 }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "KEYS & SHORTCUTS",
-            style = MaterialTheme.typography.labelSmall,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for ((label, code) in listOf(
-                "Tab" to "Tab",
-                "Enter" to "Enter",
-                "Esc" to "Escape",
-                "Backspace" to "Backspace",
-                "Space" to "Space",
-                "Delete" to "Delete",
-                "F4" to "F4",
-                "A" to "KeyA",
-                "C" to "KeyC",
-                "V" to "KeyV",
-                "Z" to "KeyZ",
-            )) {
-                SmallKeyButton(label) {
-                    viewModel.sendKey(code, true)
-                    viewModel.sendKey(code, false)
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            SmallKeyButton("Alt+Tab") {
-                viewModel.sendShortcut(listOf("AltLeft"), "Tab")
-            }
-            SmallKeyButton("Alt+F4") {
-                viewModel.sendShortcut(listOf("AltLeft"), "F4")
-            }
-            SmallKeyButton("Ctrl+C") {
-                viewModel.sendShortcut(listOf("ControlLeft"), "KeyC")
-            }
-            SmallKeyButton("Ctrl+V") {
-                viewModel.sendShortcut(listOf("ControlLeft"), "KeyV")
-            }
-            SmallKeyButton("Win") {
-                viewModel.sendMediaKey("MetaLeft")
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = "MEDIA & SYSTEM",
-            style = MaterialTheme.typography.labelSmall,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for ((label, code) in listOf(
-                "Vol-" to "VolumeDown",
-                "Vol+" to "VolumeUp",
-                "Mute" to "VolumeMute",
-                "Play/Pause" to "MediaPlayPause",
-                "Next" to "MediaTrackNext",
-                "Prev" to "MediaTrackPrevious",
-            )) {
-                SmallKeyButton(label) { viewModel.sendMediaKey(code) }
             }
         }
     }

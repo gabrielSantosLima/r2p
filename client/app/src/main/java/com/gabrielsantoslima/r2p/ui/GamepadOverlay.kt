@@ -759,14 +759,14 @@ fun GamepadSettingsDialog(
                 .padding(16.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val bodyMax = maxOf(120.dp, maxHeight - 140.dp)
+            val bodyMax = maxOf(120.dp, maxHeight - 126.dp)
             Surface(
                 shape = RoundedCornerShape(NorteRadius.Lg),
                 color = NorteColors.Surface,
                 border = BorderStroke(1.dp, NorteColors.Border),
                 modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().heightIn(max = maxHeight),
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
