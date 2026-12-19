@@ -157,30 +157,16 @@ impl HostApp {
                 ui.add_space(24.0);
                 for tab in HostTab::ALL {
                     let selected = self.tab == tab;
-                    let fill = if selected {
-                        Color32::from_rgba_unmultiplied(0x47, 0x9E, 0xF5, 32)
-                    } else {
-                        Color32::TRANSPARENT
-                    };
-                    let stroke = if selected {
-                        Stroke::new(1.0, norte::ACCENT)
-                    } else {
-                        Stroke::new(1.0, Color32::TRANSPARENT)
-                    };
-                    let text_color = if selected {
-                        norte::TEXT
-                    } else {
-                        norte::TEXT_MUTED
-                    };
-                    let text = RichText::new(format!("{}  {}", tab.icon(), tab.label()))
-                        .size(14.0)
-                        .color(text_color);
-                    let button = egui::Button::new(text)
-                        .fill(fill)
-                        .stroke(stroke)
-                        .corner_radius(6)
-                        .min_size(Vec2::new(ui.available_width(), 40.0));
-                    if ui.add(button).clicked() {
+                    let label = format!("{}  {}", tab.icon(), tab.label());
+                    if styled_button(
+                        ui,
+                        &label,
+                        14.0,
+                        ButtonPalette::sidebar(selected),
+                        Some(Vec2::new(ui.available_width(), 40.0)),
+                    )
+                    .clicked()
+                    {
                         self.tab = tab;
                     }
                 }
@@ -192,28 +178,20 @@ impl HostApp {
                             .color(norte::TEXT_MUTED),
                     );
                     ui.add_space(8.0);
-                    let pause_label = if snapshot.inputs_paused {
-                        "Resume inputs"
+                    let (pause_label, palette) = if snapshot.inputs_paused {
+                        ("Resume inputs", ButtonPalette::success())
                     } else {
-                        "Pause inputs"
+                        ("Pause inputs", ButtonPalette::neutral())
                     };
-                    let button = egui::Button::new(RichText::new(pause_label).size(13.0))
-                        .fill(if snapshot.inputs_paused {
-                            norte::SUCCESS
-                        } else {
-                            norte::SURFACE_RAISED
-                        })
-                        .stroke(Stroke::new(
-                            1.0,
-                            if snapshot.inputs_paused {
-                                norte::SUCCESS
-                            } else {
-                                norte::BORDER_STRONG
-                            },
-                        ))
-                        .corner_radius(6)
-                        .min_size(Vec2::new(ui.available_width(), 34.0));
-                    if ui.add(button).clicked() {
+                    if styled_button(
+                        ui,
+                        pause_label,
+                        13.0,
+                        palette,
+                        Some(Vec2::new(ui.available_width(), 34.0)),
+                    )
+                    .clicked()
+                    {
                         self.server
                             .send(HostCommand::SetInputsPaused(!snapshot.inputs_paused));
                     }
@@ -405,12 +383,9 @@ impl HostApp {
                         });
                     });
                     ui.add_space(12.0);
-                    let reject =
-                        egui::Button::new(RichText::new("Reject request").color(norte::DANGER))
-                            .fill(norte::SURFACE_RAISED)
-                            .stroke(Stroke::new(1.0, norte::DANGER))
-                            .corner_radius(6);
-                    if ui.add(reject).clicked() {
+                    if styled_button(ui, "Reject request", 14.0, ButtonPalette::danger(), None)
+                        .clicked()
+                    {
                         self.server.send(HostCommand::RejectPairing {
                             pairing_id: pending.pairing_id.clone(),
                         });
@@ -494,13 +469,9 @@ impl HostApp {
                                     );
                                 });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    let revoke = egui::Button::new(
-                                        RichText::new("Revoke").color(norte::DANGER),
-                                    )
-                                    .fill(norte::SURFACE_RAISED)
-                                    .stroke(Stroke::new(1.0, norte::DANGER))
-                                    .corner_radius(6);
-                                    if ui.add(revoke).clicked() {
+                                    if styled_button(ui, "Revoke", 14.0, ButtonPalette::danger(), None)
+                                        .clicked()
+                                    {
                                         self.server.send(HostCommand::RevokeDevice {
                                             device_id: device.device_id.clone(),
                                         });
@@ -626,29 +597,14 @@ impl HostApp {
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let mute_label = if client.muted { "Unmute" } else { "Mute" };
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new(mute_label).size(13.0))
-                                .fill(norte::SURFACE_RAISED)
-                                .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
-                                .corner_radius(6),
-                        )
-                        .clicked()
+                    if styled_button(ui, mute_label, 13.0, ButtonPalette::neutral(), None).clicked()
                     {
                         self.server.send(HostCommand::SetMuted {
                             client_id: client.client_id.clone(),
                             muted: !client.muted,
                         });
                     }
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Disconnect").size(13.0).color(norte::DANGER),
-                            )
-                            .fill(norte::SURFACE_RAISED)
-                            .stroke(Stroke::new(1.0, norte::DANGER))
-                            .corner_radius(6),
-                        )
+                    if styled_button(ui, "Disconnect", 13.0, ButtonPalette::danger(), None)
                         .clicked()
                     {
                         self.server.send(HostCommand::Kick {
@@ -747,11 +703,7 @@ impl HostApp {
                 } else {
                     "Retry helper"
                 };
-                let retry = egui::Button::new(RichText::new(label).size(13.0))
-                    .fill(norte::SURFACE_RAISED)
-                    .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
-                    .corner_radius(6);
-                if ui.add(retry).clicked() {
+                if styled_button(ui, label, 13.0, ButtonPalette::neutral(), None).clicked() {
                     self.server.send(HostCommand::RestartGamepadHelper);
                 }
             }
@@ -865,13 +817,7 @@ impl HostApp {
                         ui.add_space(8.0);
                         ui.horizontal_wrapped(|ui| {
                             let mute_label = if client.muted { "Unmute" } else { "Mute" };
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(mute_label).size(12.0))
-                                        .fill(norte::SURFACE_RAISED)
-                                        .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
-                                        .corner_radius(6),
-                                )
+                            if styled_button(ui, mute_label, 12.0, ButtonPalette::neutral(), None)
                                 .clicked()
                             {
                                 self.server.send(HostCommand::SetMuted {
@@ -879,16 +825,14 @@ impl HostApp {
                                     muted: !client.muted,
                                 });
                             }
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Remove gamepad access").size(12.0),
-                                    )
-                                    .fill(norte::SURFACE_RAISED)
-                                    .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
-                                    .corner_radius(6),
-                                )
-                                .clicked()
+                            if styled_button(
+                                ui,
+                                "Remove gamepad access",
+                                12.0,
+                                ButtonPalette::neutral(),
+                                None,
+                            )
+                            .clicked()
                             {
                                 self.server.send(HostCommand::SetPermission {
                                     client_id: client.client_id.clone(),
@@ -896,15 +840,7 @@ impl HostApp {
                                     allowed: false,
                                 });
                             }
-                            if ui
-                                .add(
-                                    egui::Button::new(
-                                        RichText::new("Disconnect").size(12.0).color(norte::DANGER),
-                                    )
-                                    .fill(norte::SURFACE_RAISED)
-                                    .stroke(Stroke::new(1.0, norte::DANGER))
-                                    .corner_radius(6),
-                                )
+                            if styled_button(ui, "Disconnect", 12.0, ButtonPalette::danger(), None)
                                 .clicked()
                             {
                                 self.server.send(HostCommand::Kick {
@@ -1115,41 +1051,210 @@ fn info_row(ui: &mut egui::Ui, label: &str, value: &str) {
     });
 }
 
+#[derive(Clone, Copy)]
+struct ButtonPalette {
+    fill: Color32,
+    hover_fill: Color32,
+    active_fill: Color32,
+    stroke: Color32,
+    hover_stroke: Color32,
+    active_stroke: Color32,
+    text: Color32,
+    hover_text: Color32,
+    active_text: Color32,
+}
+
+impl ButtonPalette {
+    fn neutral() -> Self {
+        Self {
+            fill: norte::SURFACE_RAISED,
+            hover_fill: norte::SURFACE_HOVER,
+            active_fill: norte::SURFACE_HOVER,
+            stroke: norte::BORDER_STRONG,
+            hover_stroke: norte::ACCENT,
+            active_stroke: norte::ACCENT,
+            text: norte::TEXT,
+            hover_text: norte::TEXT,
+            active_text: norte::TEXT,
+        }
+    }
+
+    fn danger() -> Self {
+        Self {
+            fill: norte::SURFACE_RAISED,
+            hover_fill: Color32::from_rgb(0x3D, 0x24, 0x28),
+            active_fill: Color32::from_rgb(0x4A, 0x29, 0x2E),
+            stroke: norte::DANGER,
+            hover_stroke: norte::DANGER,
+            active_stroke: norte::DANGER,
+            text: norte::DANGER,
+            hover_text: norte::DANGER,
+            active_text: norte::DANGER,
+        }
+    }
+
+    fn success() -> Self {
+        Self {
+            fill: norte::SUCCESS,
+            hover_fill: Color32::from_rgb(0x7A, 0xE5, 0x9F),
+            active_fill: Color32::from_rgb(0x4F, 0xC2, 0x79),
+            stroke: norte::SUCCESS,
+            hover_stroke: Color32::from_rgb(0x9A, 0xF0, 0xB8),
+            active_stroke: norte::SUCCESS,
+            text: norte::ACCENT_CONTRAST,
+            hover_text: norte::ACCENT_CONTRAST,
+            active_text: norte::ACCENT_CONTRAST,
+        }
+    }
+
+    fn slot_active() -> Self {
+        Self {
+            fill: norte::ACCENT,
+            hover_fill: norte::ACCENT_HOVER,
+            active_fill: norte::ACCENT_STRONG,
+            stroke: norte::ACCENT,
+            hover_stroke: norte::ACCENT_HOVER,
+            active_stroke: norte::ACCENT_STRONG,
+            text: norte::ACCENT_CONTRAST,
+            hover_text: norte::ACCENT_CONTRAST,
+            active_text: norte::ACCENT_CONTRAST,
+        }
+    }
+
+    fn slot_disabled() -> Self {
+        Self {
+            fill: norte::SURFACE,
+            hover_fill: norte::SURFACE,
+            active_fill: norte::SURFACE,
+            stroke: norte::BORDER,
+            hover_stroke: norte::BORDER,
+            active_stroke: norte::BORDER,
+            text: norte::TEXT_MUTED,
+            hover_text: norte::TEXT_MUTED,
+            active_text: norte::TEXT_MUTED,
+        }
+    }
+
+    fn permission_active() -> Self {
+        Self {
+            fill: Color32::from_rgba_unmultiplied(0x62, 0xD9, 0x8B, 36),
+            hover_fill: Color32::from_rgba_unmultiplied(0x62, 0xD9, 0x8B, 64),
+            active_fill: Color32::from_rgba_unmultiplied(0x62, 0xD9, 0x8B, 84),
+            stroke: norte::SUCCESS,
+            hover_stroke: norte::SUCCESS,
+            active_stroke: norte::SUCCESS,
+            text: norte::SUCCESS,
+            hover_text: norte::SUCCESS,
+            active_text: norte::SUCCESS,
+        }
+    }
+
+    fn permission_inactive() -> Self {
+        Self {
+            fill: norte::SURFACE_RAISED,
+            hover_fill: norte::SURFACE_HOVER,
+            active_fill: norte::SURFACE_HOVER,
+            stroke: norte::BORDER_STRONG,
+            hover_stroke: norte::ACCENT,
+            active_stroke: norte::ACCENT,
+            text: norte::TEXT_MUTED,
+            hover_text: norte::TEXT,
+            active_text: norte::TEXT,
+        }
+    }
+
+    fn sidebar(selected: bool) -> Self {
+        if selected {
+            Self {
+                fill: Color32::from_rgba_unmultiplied(0x47, 0x9E, 0xF5, 32),
+                hover_fill: Color32::from_rgba_unmultiplied(0x47, 0x9E, 0xF5, 56),
+                active_fill: Color32::from_rgba_unmultiplied(0x47, 0x9E, 0xF5, 72),
+                stroke: norte::ACCENT,
+                hover_stroke: norte::ACCENT,
+                active_stroke: norte::ACCENT,
+                text: norte::TEXT,
+                hover_text: norte::TEXT,
+                active_text: norte::TEXT,
+            }
+        } else {
+            Self {
+                fill: Color32::TRANSPARENT,
+                hover_fill: norte::SURFACE_HOVER,
+                active_fill: norte::SURFACE_HOVER,
+                stroke: Color32::TRANSPARENT,
+                hover_stroke: norte::BORDER_STRONG,
+                active_stroke: norte::ACCENT,
+                text: norte::TEXT_MUTED,
+                hover_text: norte::TEXT,
+                active_text: norte::TEXT,
+            }
+        }
+    }
+}
+
+fn apply_button_palette(ui: &mut egui::Ui, palette: ButtonPalette) {
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.noninteractive.bg_fill = palette.fill;
+    widgets.noninteractive.weak_bg_fill = palette.fill;
+    widgets.noninteractive.bg_stroke = Stroke::new(1.0, palette.stroke);
+    widgets.noninteractive.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.inactive.bg_fill = palette.fill;
+    widgets.inactive.weak_bg_fill = palette.fill;
+    widgets.inactive.bg_stroke = Stroke::new(1.0, palette.stroke);
+    widgets.inactive.fg_stroke = Stroke::new(1.0, palette.text);
+    widgets.hovered.bg_fill = palette.hover_fill;
+    widgets.hovered.weak_bg_fill = palette.hover_fill;
+    widgets.hovered.bg_stroke = Stroke::new(1.0, palette.hover_stroke);
+    widgets.hovered.fg_stroke = Stroke::new(1.5, palette.hover_text);
+    widgets.active.bg_fill = palette.active_fill;
+    widgets.active.weak_bg_fill = palette.active_fill;
+    widgets.active.bg_stroke = Stroke::new(1.0, palette.active_stroke);
+    widgets.active.fg_stroke = Stroke::new(1.0, palette.active_text);
+}
+
+fn styled_button(
+    ui: &mut egui::Ui,
+    label: &str,
+    size: f32,
+    palette: ButtonPalette,
+    min_size: Option<Vec2>,
+) -> egui::Response {
+    ui.scope(|ui| {
+        apply_button_palette(ui, palette);
+        let mut button = egui::Button::new(RichText::new(label).size(size)).corner_radius(6);
+        if let Some(min_size) = min_size {
+            button = button.min_size(min_size);
+        }
+        ui.add(button)
+    })
+    .inner
+}
+
 fn permission_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Response {
-    let (fill, stroke, text_color) = if active {
-        (
-            Color32::from_rgba_unmultiplied(0x62, 0xD9, 0x8B, 36),
-            norte::SUCCESS,
-            norte::SUCCESS,
-        )
+    let palette = if active {
+        ButtonPalette::permission_active()
     } else {
-        (
-            norte::SURFACE_RAISED,
-            norte::BORDER_STRONG,
-            norte::TEXT_MUTED,
-        )
+        ButtonPalette::permission_inactive()
     };
-    ui.add(
-        egui::Button::new(RichText::new(label).size(13.0).color(text_color))
-            .fill(fill)
-            .stroke(Stroke::new(1.0, stroke))
-            .corner_radius(6),
-    )
+    styled_button(ui, label, 13.0, palette, None)
 }
 
 fn slot_button(ui: &mut egui::Ui, label: &str, active: bool, enabled: bool) -> egui::Response {
-    let (fill, stroke, text_color) = if active {
-        (norte::ACCENT, norte::ACCENT, norte::ACCENT_CONTRAST)
+    let palette = if active {
+        ButtonPalette::slot_active()
     } else if enabled {
-        (norte::SURFACE_RAISED, norte::BORDER_STRONG, norte::TEXT)
+        ButtonPalette::neutral()
     } else {
-        (norte::SURFACE, norte::BORDER, norte::TEXT_MUTED)
+        ButtonPalette::slot_disabled()
     };
-    let button = egui::Button::new(RichText::new(label).size(12.0).color(text_color))
-        .fill(fill)
-        .stroke(Stroke::new(1.0, stroke))
-        .corner_radius(6);
-    ui.add_enabled(enabled || active, button)
+    ui.scope(|ui| {
+        apply_button_palette(ui, palette);
+        ui.add_enabled(
+            enabled || active,
+            egui::Button::new(RichText::new(label).size(12.0)).corner_radius(6),
+        )
+    })
+    .inner
 }
 
 fn slot_list(mask: u8) -> String {

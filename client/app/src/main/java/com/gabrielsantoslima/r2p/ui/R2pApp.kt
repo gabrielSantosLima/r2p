@@ -764,15 +764,33 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
     var showGamepadSettings by remember { mutableStateOf(false) }
     var showDisconnectConfirm by remember { mutableStateOf(false) }
     var showMetrics by remember { mutableStateOf(false) }
+    var controlsLocked by remember { mutableStateOf(false) }
+    var showUnlockButton by remember { mutableStateOf(false) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
+    fun lockControls() {
+        controlsLocked = true
+        showUnlockButton = false
+        showQuickMenu = false
+        showGamepadSettings = false
+        showDisconnectConfirm = false
+        showTrackpad = false
+        showKeyboard = false
+        showMetrics = false
+    }
+
     BackHandler(
-        enabled = state.gamepadEditingLayout ||
+        enabled = controlsLocked ||
+            state.gamepadEditingLayout ||
             showTrackpad ||
             showKeyboard ||
             (state.gamepadMode && !showQuickMenu && !showGamepadSettings),
     ) {
         when {
+            controlsLocked -> {
+                controlsLocked = false
+                showUnlockButton = false
+            }
             state.gamepadEditingLayout -> viewModel.setGamepadEditingLayout(false)
             showTrackpad -> showTrackpad = false
             showKeyboard -> showKeyboard = false
@@ -869,20 +887,22 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             }
         }
 
-        if (state.gamepadMode) {
-            GamepadOverlay(
-                state = state,
-                session = session,
-                viewModel = viewModel,
-            )
-        } else if (showTrackpad) {
-            TrackpadOverlay(
-                viewModel = viewModel,
-                onClose = { showTrackpad = false },
-            )
+        if (!controlsLocked) {
+            if (state.gamepadMode) {
+                GamepadOverlay(
+                    state = state,
+                    session = session,
+                    viewModel = viewModel,
+                )
+            } else if (showTrackpad) {
+                TrackpadOverlay(
+                    viewModel = viewModel,
+                    onClose = { showTrackpad = false },
+                )
+            }
         }
 
-        if (!(showKeyboard && imeVisible)) {
+        if (!controlsLocked && !(showKeyboard && imeVisible)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -894,6 +914,7 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (state.gamepadMode) {
+                        Spacer(Modifier.width(44.dp))
                         Spacer(Modifier.weight(1f))
                         OverlayIconButton(
                             iconRes = R.drawable.ic_menu,
@@ -911,6 +932,12 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                             showGamepadSettings = true
                         }
                         Spacer(Modifier.weight(1f))
+                        OverlayIconButton(
+                            iconRes = R.drawable.ic_lock,
+                            contentDescription = "Lock controls",
+                        ) {
+                            lockControls()
+                        }
                     } else {
                         OverlayIconButton(
                             iconRes = R.drawable.ic_menu,
@@ -925,6 +952,13 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                             expanded = showMetrics,
                             onClick = { showMetrics = !showMetrics },
                         )
+                        Spacer(Modifier.width(8.dp))
+                        OverlayIconButton(
+                            iconRes = R.drawable.ic_lock,
+                            contentDescription = "Lock controls",
+                        ) {
+                            lockControls()
+                        }
                     }
                 }
                 if (!state.gamepadMode && showMetrics) {
@@ -938,7 +972,7 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             }
         }
 
-        if (!state.gamepadMode) {
+        if (!controlsLocked && !state.gamepadMode) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -978,7 +1012,7 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             }
         }
 
-        if (showKeyboard) {
+        if (!controlsLocked && showKeyboard) {
             KeyboardPanel(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -993,6 +1027,25 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 imeVisible = imeVisible,
                 onClose = { showKeyboard = false },
             )
+        }
+
+        if (controlsLocked) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onTap = { showUnlockButton = true })
+                    },
+            )
+            if (showUnlockButton) {
+                UnlockControlsButton(
+                    modifier = Modifier.align(Alignment.Center),
+                    onClick = {
+                        controlsLocked = false
+                        showUnlockButton = false
+                    },
+                )
+            }
         }
 
         if (showQuickMenu) {
@@ -1050,6 +1103,37 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 },
             )
         }
+    }
+}
+
+@Composable
+private fun UnlockControlsButton(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(NorteRadius.Pill)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(NorteColors.Surface)
+            .border(1.dp, NorteColors.Accent, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_lock),
+            contentDescription = null,
+            tint = NorteColors.Text,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = "Unlock",
+            color = NorteColors.Text,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 

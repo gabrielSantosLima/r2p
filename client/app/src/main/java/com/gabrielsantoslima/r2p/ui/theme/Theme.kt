@@ -1,5 +1,6 @@
 package com.gabrielsantoslima.r2p.ui.theme
 
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -82,9 +83,12 @@ private val NorteTypography = Typography(
 )
 
 private val NorteShapes = Shapes(
-    small = RoundedCornerShape(NorteRadius.Sm),
+    extraSmall = RoundedCornerShape(NorteRadius.Sm),
+    // Material3 morphs pressed buttons to Shapes.small; keep it round like the button shape.
+    small = CircleShape,
     medium = RoundedCornerShape(NorteRadius.Md),
     large = RoundedCornerShape(NorteRadius.Lg),
+    extraLarge = RoundedCornerShape(NorteRadius.Lg),
 )
 
 @Composable

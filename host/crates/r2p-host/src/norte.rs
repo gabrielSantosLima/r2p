@@ -8,12 +8,14 @@ use eframe::egui::{
 pub const BG: Color32 = Color32::from_rgb(0x0F, 0x11, 0x15);
 pub const SURFACE: Color32 = Color32::from_rgb(0x17, 0x1A, 0x1F);
 pub const SURFACE_RAISED: Color32 = Color32::from_rgb(0x20, 0x24, 0x2B);
+pub const SURFACE_HOVER: Color32 = Color32::from_rgb(0x2A, 0x30, 0x3A);
 pub const SURFACE_OVERLAY: Color32 = Color32::from_rgb(0x12, 0x15, 0x1A);
 pub const BORDER: Color32 = Color32::from_rgb(0x2E, 0x33, 0x3B);
 pub const BORDER_STRONG: Color32 = Color32::from_rgb(0x3E, 0x46, 0x50);
 pub const TEXT: Color32 = Color32::from_rgb(0xF3, 0xF5, 0xF8);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0xA5, 0xAD, 0xB8);
 pub const ACCENT: Color32 = Color32::from_rgb(0x47, 0x9E, 0xF5);
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x5F, 0xAE, 0xF7);
 pub const ACCENT_STRONG: Color32 = Color32::from_rgb(0x2F, 0x8B, 0xE8);
 pub const ACCENT_CONTRAST: Color32 = Color32::from_rgb(0x03, 0x1A, 0x30);
 pub const DANGER: Color32 = Color32::from_rgb(0xF2, 0x6E, 0x6E);
@@ -82,6 +84,7 @@ fn visuals() -> Visuals {
     v.error_fg_color = DANGER;
     v.selection.bg_fill = Color32::from_rgba_unmultiplied(0x47, 0x9E, 0xF5, 60);
     v.selection.stroke = Stroke::new(1.0, ACCENT);
+    v.interact_cursor = Some(egui::CursorIcon::PointingHand);
 
     v.widgets.noninteractive.bg_fill = SURFACE;
     v.widgets.noninteractive.weak_bg_fill = SURFACE;
@@ -95,8 +98,8 @@ fn visuals() -> Visuals {
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
     v.widgets.inactive.corner_radius = CornerRadius::same(6);
 
-    v.widgets.hovered.bg_fill = SURFACE_RAISED;
-    v.widgets.hovered.weak_bg_fill = SURFACE_RAISED;
+    v.widgets.hovered.bg_fill = SURFACE_HOVER;
+    v.widgets.hovered.weak_bg_fill = SURFACE_HOVER;
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT);
     v.widgets.hovered.fg_stroke = Stroke::new(1.5, TEXT);
     v.widgets.hovered.corner_radius = CornerRadius::same(6);
