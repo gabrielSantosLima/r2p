@@ -74,41 +74,31 @@ enum class ClientTab(
     val key: String,
     val label: String,
     val iconRes: Int,
-    val stage: String,
     val description: String,
-    val planned: List<String>,
 ) {
     Hosts(
         key = "hosts",
         label = "Hosts",
         iconRes = R.drawable.ic_host,
-        stage = "M2",
         description = "Discover hosts on the local network, connect by IP or pair a new device.",
-        planned = emptyList(),
     ),
     Session(
         key = "session",
         label = "Session",
         iconRes = R.drawable.ic_play,
-        stage = "M2",
         description = "Connect to a trusted host and inspect permissions and connected clients.",
-        planned = emptyList(),
     ),
     Game(
         key = "game",
         label = "Game",
         iconRes = R.drawable.ic_gamepad,
-        stage = "M4",
         description = "Connect to a host and open Game from the session dock to use the virtual XInput gamepad.",
-        planned = emptyList(),
     ),
     Settings(
         key = "settings",
         label = "Settings",
         iconRes = R.drawable.ic_settings,
-        stage = "M2",
         description = "Client configuration, device identity and trusted hosts.",
-        planned = emptyList(),
     ),
 }
 
@@ -890,7 +880,15 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun sendGamepadSample(sample: GamepadSample) {
-        if (!_uiState.value.gamepadMode) return
+        val state = _uiState.value
+        if (!state.gamepadMode) return
+        val connected = state.session as? SessionUiState.Connected ?: return
+        val permissions = connected.state.permissions
+        if (!permissions.gamepad || permissions.gamepadSlot !in 1..4) return
+        val own = connected.state.clientsList.firstOrNull {
+            it.clientId == connected.state.sessionId
+        }
+        if (own?.muted == true || connected.state.inputsPaused) return
         pendingGamepadSample = sample
         val now = SystemClock.elapsedRealtime()
         val wait = 8L - (now - lastGamepadSentAt)
@@ -998,7 +996,7 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
 
     fun createGamepadProfile(name: String) {
         val state = _uiState.value
-        val label = name.trim().ifBlank { "Profile ${state.gamepadProfiles.size + 1}" }
+        val label = name.trim().take(24).ifBlank { "Profile ${state.gamepadProfiles.size + 1}" }
         val base = state.activeGamepadProfile
         val id = "p${System.currentTimeMillis()}"
         val profile = base.copy(id = id, name = label)
@@ -1025,13 +1023,22 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun updateGamepadProfile(transform: (GamepadProfile) -> GamepadProfile) {
+        previewGamepadProfile(transform)
+        commitGamepadProfile()
+    }
+
+    fun previewGamepadProfile(transform: (GamepadProfile) -> GamepadProfile) {
         val state = _uiState.value
         val activeId = state.activeGamepadProfileId
         val profiles = state.gamepadProfiles.map { profile ->
             if (profile.id == activeId) transform(profile).clamped() else profile
         }
         _uiState.update { it.copy(gamepadProfiles = profiles) }
-        persistGamepad(profiles, activeId)
+    }
+
+    fun commitGamepadProfile() {
+        val state = _uiState.value
+        persistGamepad(state.gamepadProfiles, state.activeGamepadProfileId)
     }
 
     fun updateGamepadLayout(layout: GamepadLayout) {

@@ -1914,3 +1914,387 @@ body.is-immersive .stream-surface > span {
     transition-duration: .01ms !important;
   }
 }
+
+/* ---------- Landscape connected preview and gamepad overlay ---------- */
+
+.eyebrow {
+  display: none;
+}
+
+body.is-immersive .client-shell {
+  width: min(920px, calc(100vw - 48px), calc((100dvh - 150px) * 2.05));
+  max-width: none;
+  height: auto;
+  aspect-ratio: 19.5 / 9;
+  border-radius: 30px;
+}
+
+body.is-immersive .client-shell::before {
+  display: none;
+}
+
+body.is-immersive .stream-screen,
+body.is-immersive .gamepad-screen {
+  min-height: 0;
+  height: 100%;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+
+body.is-immersive .stream-surface {
+  background: #000;
+}
+
+body.is-immersive .stream-desktop,
+body.is-immersive .gamepad-bg .stream-desktop {
+  filter: none;
+}
+
+body.is-immersive .stream-grid,
+body.is-immersive .gamepad-last,
+.gamepad-last {
+  display: none;
+}
+
+body.is-immersive .stream-topbar,
+body.is-immersive .gamepad-top {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 4;
+  padding: 10px 12px;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, .5), transparent);
+  pointer-events: none;
+}
+
+body.is-immersive .stream-topbar > *,
+body.is-immersive .gamepad-top > * {
+  pointer-events: auto;
+}
+
+body.is-immersive .stream-bottom {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  pointer-events: none;
+}
+
+body.is-immersive .stream-bottom > * {
+  pointer-events: auto;
+}
+
+body.is-immersive .trackpad-sheet {
+  width: min(440px, 58%);
+  margin: 0 auto;
+}
+
+body.is-immersive .trackpad-zone {
+  height: 130px;
+}
+
+.gamepad-screen {
+  min-height: 0;
+}
+
+.gamepad-bg {
+  background: #000;
+}
+
+.gamepad-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  padding: 0;
+  pointer-events: none;
+}
+
+.gamepad-layer .pad-button {
+  pointer-events: auto;
+}
+
+.pad-triggers {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.pad-trigger {
+  position: absolute;
+  top: 16%;
+  min-width: 72px;
+  min-height: 44px;
+}
+
+.pad-trigger[data-pad="L2"] {
+  left: 4%;
+}
+
+.pad-trigger[data-pad="R2"] {
+  right: 4%;
+}
+
+.pad-left {
+  position: absolute;
+  left: 3%;
+  top: 24%;
+  bottom: 5%;
+  width: 27%;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0;
+}
+
+.pad-right {
+  position: absolute;
+  right: 3%;
+  top: 22%;
+  bottom: 5%;
+  width: 31%;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0;
+}
+
+.pad-center {
+  position: absolute;
+  left: 50%;
+  top: 54%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  gap: 8px;
+}
+
+.pad-stick {
+  width: 104px;
+  height: 104px;
+}
+
+.pad-stick span {
+  width: 46px;
+  height: 46px;
+}
+
+.pad-dpad {
+  width: 132px;
+  height: 132px;
+}
+
+.pad-mini {
+  min-width: 56px;
+  min-height: 44px;
+}
+
+.face {
+  width: 46px;
+  height: 46px;
+  min-width: 46px;
+  min-height: 46px;
+}
+
+.overlay-btn {
+  width: 44px;
+  height: 44px;
+}
+
+.pad-trigger,
+.pad-stick,
+.pad-dpad,
+.pad-mini,
+.face {
+  background: color-mix(in srgb, var(--color-surface) 46%, transparent);
+}
+
+.pad-button.is-pressed,
+.face.is-pressed,
+.pad-trigger.is-pressed {
+  background: var(--color-accent);
+  color: var(--color-accent-contrast);
+  border-color: var(--color-accent);
+}
+
+.stream-pill {
+  font-size: 11px;
+  min-height: 28px;
+}
+
+.stream-dock {
+  background: color-mix(in srgb, var(--color-surface-overlay) 82%, transparent);
+  backdrop-filter: blur(8px);
+}
+
+@media (max-width: 620px) {
+  body.is-immersive .client-shell {
+    width: 100vw;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+}
+
+
+/* Visual review fixes */
+body.is-immersive .client-shell {
+  width: min(960px, calc(100vw - 48px), calc((100dvh - 130px) * 16 / 9));
+  aspect-ratio: 16 / 9;
+}
+
+body.is-immersive #client-view {
+  min-height: calc(100dvh - 88px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+body.is-immersive .toast-region {
+  display: none;
+}
+
+.pad-left,
+.pad-right {
+  flex-direction: column;
+}
+
+.pad-trigger {
+  min-height: 48px;
+}
+
+.pad-mini {
+  min-width: 64px;
+  min-height: 48px;
+}
+
+.face {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+}
+
+.pad-center {
+  top: 16%;
+  flex-direction: row;
+  align-items: center;
+}
+
+.pad-stick {
+  width: 96px;
+  height: 96px;
+}
+
+.pad-stick span {
+  width: 42px;
+  height: 42px;
+}
+
+.pad-dpad {
+  width: 124px;
+  height: 124px;
+}
+
+body.is-immersive .stream-bottom {
+  inset: 10px 0 auto 0;
+  flex-direction: row;
+  justify-content: center;
+  align-items: flex-start;
+}
+
+body.is-immersive .trackpad-sheet {
+  position: absolute;
+  top: 62px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 58%);
+}
+
+@media (max-width: 620px) {
+  body.is-immersive .client-shell {
+    aspect-ratio: 16 / 9;
+  }
+}
+
+/* Second visual review fixes */
+.pad-trigger[data-pad="LT"] {
+  left: 4%;
+}
+
+.pad-trigger[data-pad="RT"] {
+  right: 4%;
+}
+
+.pad-trigger {
+  top: 12%;
+  min-width: 78px;
+  min-height: 48px;
+  font-size: 12px;
+}
+
+.pad-left,
+.pad-right {
+  top: 22%;
+  bottom: 9%;
+}
+
+.pad-left {
+  flex-direction: column;
+}
+
+.pad-right {
+  flex-direction: column;
+}
+
+.pad-face {
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(3, 48px);
+}
+
+.pad-center {
+  top: 8px;
+  transform: translateX(-50%);
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
+.gamepad-top .badge {
+  margin-right: auto;
+  margin-left: 8px;
+}
+
+.pad-dpad::before,
+.pad-dpad::after {
+  background: color-mix(in srgb, var(--color-text) 78%, transparent);
+}
+
+.pad-stick {
+  width: 96px;
+  height: 96px;
+}
+
+.pad-stick span {
+  width: 42px;
+  height: 42px;
+}
+
+.pad-dpad {
+  width: 124px;
+  height: 124px;
+}
+
+.toast-region {
+  display: none;
+}
+
+.client-shell {
+  height: min(845px, calc(100dvh - 140px));
+}

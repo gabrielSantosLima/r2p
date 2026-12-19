@@ -7,7 +7,6 @@ use r2p_core::gamepad::MAX_GAMEPAD_SLOTS;
 use r2p_core::session::{InputMode, PermissionKind};
 use r2p_core::trust::Permissions;
 use r2p_core::{ConfigStore, HostConfig};
-use r2p_protocol::PROTOCOL_MAJOR;
 
 use crate::brand;
 use crate::net::{
@@ -51,44 +50,6 @@ impl HostTab {
             Self::Slots => "\u{E7FC}",
             Self::Telemetry => "\u{E701}",
             Self::Settings => "\u{E713}",
-        }
-    }
-
-    fn stage(self) -> &'static str {
-        match self {
-            Self::Session => "M2",
-            Self::Connected => "M2",
-            Self::Slots => "M4",
-            Self::Telemetry => "M3",
-            Self::Settings => "M1",
-        }
-    }
-
-    fn description(self) -> &'static str {
-        match self {
-            Self::Session => {
-                "Host status, listening endpoint, media stream and global input pause."
-            }
-            Self::Connected => {
-                "Approve pairing requests, manage clients, permissions and trusted devices."
-            }
-            Self::Slots => {
-                "Virtual XInput gamepads, slot assignment, rumble and per-slot controls."
-            }
-            Self::Telemetry => "Streaming telemetry and diagnostics arrive in M5.",
-            Self::Settings => "Host configuration is available now and persists locally.",
-        }
-    }
-
-    fn planned(self) -> &'static [&'static str] {
-        match self {
-            Self::Slots => &[],
-            Self::Telemetry => &[
-                "Control RTT, packet loss and input queue depth",
-                "Encode/decode FPS, bitrate and end-to-end latency",
-                "Local structured logs and diagnostics export",
-            ],
-            _ => &[],
         }
     }
 }
@@ -176,7 +137,7 @@ impl HostApp {
         }
     }
 
-    fn side_panel(&mut self, root: &mut egui::Ui) {
+    fn side_panel(&mut self, root: &mut egui::Ui, snapshot: &ServerUiState) {
         egui::Panel::left("host-nav")
             .resizable(false)
             .exact_size(236.0)
@@ -190,21 +151,10 @@ impl HostApp {
                 ui.horizontal(|ui| {
                     brand::mark_widget(ui, 32.0);
                     ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new("r2p").size(20.0).strong());
-                        ui.label(RichText::new("host").size(12.0).color(norte::TEXT_MUTED));
-                    });
+                    ui.label(RichText::new("r2p").size(20.0).strong());
                 });
 
                 ui.add_space(24.0);
-                ui.label(
-                    RichText::new("NAVIGATION")
-                        .size(11.0)
-                        .strong()
-                        .color(norte::TEXT_MUTED),
-                );
-                ui.add_space(4.0);
-
                 for tab in HostTab::ALL {
                     let selected = self.tab == tab;
                     let fill = if selected {
@@ -237,49 +187,53 @@ impl HostApp {
 
                 ui.with_layout(Layout::bottom_up(Align::LEFT), |ui| {
                     ui.label(
-                        RichText::new("Foundation shell · M2")
+                        RichText::new(format!("v{}", r2p_core::HOST_VERSION))
                             .size(11.0)
                             .color(norte::TEXT_MUTED),
                     );
-                    ui.label(
-                        RichText::new(format!(
-                            "v{} · protocol v{}",
-                            r2p_core::HOST_VERSION,
-                            PROTOCOL_MAJOR
+                    ui.add_space(8.0);
+                    let pause_label = if snapshot.inputs_paused {
+                        "Resume inputs"
+                    } else {
+                        "Pause inputs"
+                    };
+                    let button = egui::Button::new(RichText::new(pause_label).size(13.0))
+                        .fill(if snapshot.inputs_paused {
+                            norte::SUCCESS
+                        } else {
+                            norte::SURFACE_RAISED
+                        })
+                        .stroke(Stroke::new(
+                            1.0,
+                            if snapshot.inputs_paused {
+                                norte::SUCCESS
+                            } else {
+                                norte::BORDER_STRONG
+                            },
                         ))
-                        .size(11.0)
-                        .color(norte::TEXT_MUTED),
-                    );
+                        .corner_radius(6)
+                        .min_size(Vec2::new(ui.available_width(), 34.0));
+                    if ui.add(button).clicked() {
+                        self.server
+                            .send(HostCommand::SetInputsPaused(!snapshot.inputs_paused));
+                    }
                 });
             });
     }
 
     fn central_panel(&mut self, root: &mut egui::Ui, snapshot: &ServerUiState) {
         egui::CentralPanel::default()
-            .frame(Frame::new().fill(norte::BG).inner_margin(24))
+            .frame(Frame::new().fill(norte::BG).inner_margin(20))
             .show(root, |ui| {
-                ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        ui.label(RichText::new(self.tab.label()).size(28.0).strong());
-                        ui.label(
-                            RichText::new(self.tab.description())
-                                .size(13.0)
-                                .color(norte::TEXT_MUTED),
-                        );
-                    });
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        badge(ui, "M2 · FOUNDATION", norte::ACCENT);
-                    });
-                });
-
-                ui.add_space(20.0);
+                ui.label(RichText::new(self.tab.label()).size(28.0).strong());
+                ui.add_space(12.0);
 
                 ScrollArea::vertical().show(ui, |ui| match self.tab {
                     HostTab::Session => self.session_ui(ui, snapshot),
                     HostTab::Connected => self.connected_ui(ui, snapshot),
                     HostTab::Slots => self.slots_ui(ui, snapshot),
                     HostTab::Settings => self.settings_ui(ui, snapshot),
-                    HostTab::Telemetry => self.placeholder_ui(ui),
+                    HostTab::Telemetry => self.telemetry_ui(ui),
                 });
             });
     }
@@ -311,63 +265,20 @@ impl HostApp {
                 };
                 ui.painter().circle_filled(dot_rect.center(), 5.0, color);
                 ui.label(RichText::new(label).size(18.0).strong());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    badge(ui, "M2", norte::ACCENT);
-                });
             });
             ui.add_space(10.0);
 
             info_row(ui, "Listen address", &snapshot.listen_addr);
             info_row(ui, "Host name", &snapshot.host_name);
-            info_row(ui, "Host ID", &snapshot.host_id);
-            info_row(
-                ui,
-                "Protocol",
-                &format!("{PROTOCOL_MAJOR}.0.0 · Protobuf v1"),
-            );
-            info_row(ui, "Discovery", "_r2p._tcp.local. (mDNS/DNS-SD)");
-            info_row(
-                ui,
-                "Active clients",
-                &format!("{} connected", snapshot.clients.len()),
-            );
-
-            ui.add_space(14.0);
-            ui.horizontal(|ui| {
-                let pause_label = if snapshot.inputs_paused {
-                    "Resume all remote inputs"
-                } else {
-                    "Pause all remote inputs"
-                };
-                let button = egui::Button::new(RichText::new(pause_label).size(14.0))
-                    .fill(if snapshot.inputs_paused {
-                        norte::SUCCESS
-                    } else {
-                        norte::SURFACE_RAISED
-                    })
-                    .stroke(Stroke::new(
-                        1.0,
-                        if snapshot.inputs_paused {
-                            norte::SUCCESS
-                        } else {
-                            norte::BORDER_STRONG
-                        },
-                    ))
-                    .corner_radius(6);
-                if ui.add(button).clicked() {
-                    self.server
-                        .send(HostCommand::SetInputsPaused(!snapshot.inputs_paused));
-                }
-                if snapshot.inputs_paused {
-                    ui.label(
-                        RichText::new(
-                            "All remote inputs are paused and held inputs were released.",
-                        )
+            info_row(ui, "Clients", &snapshot.clients.len().to_string());
+            if snapshot.inputs_paused {
+                ui.add_space(8.0);
+                ui.label(
+                    RichText::new("Remote inputs are paused.")
                         .size(12.0)
                         .color(norte::WARNING),
-                    );
-                }
-            });
+                );
+            }
         });
 
         ui.add_space(16.0);
@@ -398,72 +309,25 @@ impl HostApp {
                 };
                 ui.painter().circle_filled(dot_rect.center(), 5.0, color);
                 ui.label(RichText::new(label).size(18.0).strong());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    badge(ui, "M3", norte::ACCENT);
-                });
             });
             ui.add_space(10.0);
-            info_row(ui, "Video", "1920×1080 @ 60 fps · H.264");
-            info_row(ui, "Audio", "Opus 48 kHz stereo · WASAPI loopback");
-            info_row(ui, "UDP endpoints", &snapshot.media_endpoints.to_string());
-            info_row(
-                ui,
-                "Video bitrate",
-                &format_bitrate(snapshot.media_bitrate_bps),
-            );
-            info_row(
-                ui,
-                "Client feedback",
-                &format!(
-                    "{} fps · {}% loss · {} ms RTT",
-                    snapshot.media_decoded_fps,
-                    snapshot.media_loss_permille as f32 / 10.0,
-                    snapshot.media_rtt_ms
-                ),
-            );
-            info_row(
-                ui,
-                "Sent",
-                &format!(
-                    "{} frames · {} packets",
-                    snapshot.media_frames_sent, snapshot.media_packets_sent
-                ),
-            );
-            ui.add_space(8.0);
-            ui.label(
-                RichText::new(
-                    "The stream starts when a connected client requests media over the authenticated session. Video and audio travel over encrypted UDP.",
-                )
-                .size(12.0)
-                .color(norte::TEXT_MUTED),
-            );
-        });
-
-        ui.add_space(16.0);
-
-        card(ui, |ui| {
-            ui.label(RichText::new("Pairing and sessions").size(18.0).strong());
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new(
-                    "Clients discover this host over mDNS or connect by IP. New devices pair with a six-digit PIN shown in Connected; trusted devices reconnect with their EC P-256 key.",
-                )
-                .size(13.0)
-                .color(norte::TEXT_MUTED),
-            );
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                if snapshot.pending_pairing.is_some() {
-                    badge(ui, "PAIRING REQUEST PENDING", norte::WARNING);
-                } else {
-                    badge(ui, "NO PENDING PAIRING", norte::BORDER_STRONG);
-                }
-                badge(
+            if snapshot.media_active {
+                info_row(ui, "Video", "1920 × 1080, 60 fps, H.264");
+                info_row(ui, "Audio", "Opus 48 kHz stereo");
+                info_row(ui, "Bitrate", &format_bitrate(snapshot.media_bitrate_bps));
+                info_row(
                     ui,
-                    &format!("{} TRUSTED DEVICES", snapshot.trusted_devices.len()),
-                    norte::INFO,
+                    "Client feedback",
+                    &format!(
+                        "{} fps, {}% loss, {} ms RTT",
+                        snapshot.media_decoded_fps,
+                        snapshot.media_loss_permille as f32 / 10.0,
+                        snapshot.media_rtt_ms
+                    ),
                 );
-            });
+            } else {
+                info_row(ui, "Stream", "No client is receiving media");
+            }
         });
     }
 
@@ -476,11 +340,9 @@ impl HostApp {
                 .inner_margin(12)
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new(
-                            "All remote inputs are paused. Resume them from the Session tab.",
-                        )
-                        .size(13.0)
-                        .color(norte::WARNING),
+                        RichText::new("Remote inputs are paused.")
+                            .size(13.0)
+                            .color(norte::WARNING),
                     );
                 });
             ui.add_space(12.0);
@@ -505,12 +367,13 @@ impl HostApp {
                     });
                     ui.add_space(8.0);
                     ui.label(
-                        RichText::new(format!(
-                            "{} · {} · {}",
-                            pending.device_name, pending.platform, pending.address
-                        ))
-                        .size(13.0)
-                        .color(norte::TEXT_MUTED),
+                        RichText::new(format!("{} ({})", pending.device_name, pending.platform))
+                            .size(13.0),
+                    );
+                    ui.label(
+                        RichText::new(&pending.address)
+                            .size(12.0)
+                            .color(norte::TEXT_MUTED),
                     );
                     ui.label(
                         RichText::new(format!("Device ID: {}", pending.device_id))
@@ -536,15 +399,8 @@ impl HostApp {
                         ui.add_space(12.0);
                         ui.vertical(|ui| {
                             ui.label(
-                                RichText::new(
-                                    "Type this six-digit PIN on the device to approve pairing.",
-                                )
-                                .size(13.0),
-                            );
-                            ui.label(
-                                RichText::new("Never share the PIN outside this local network.")
-                                    .size(12.0)
-                                    .color(norte::TEXT_MUTED),
+                                RichText::new("Enter this PIN on the device to approve pairing.")
+                                    .size(13.0),
                             );
                         });
                     });
@@ -609,11 +465,9 @@ impl HostApp {
 
             if snapshot.trusted_devices.is_empty() {
                 ui.label(
-                    RichText::new(
-                        "No trusted devices yet. A successful PIN pairing adds one here.",
-                    )
-                    .size(13.0)
-                    .color(norte::TEXT_MUTED),
+                    RichText::new("No trusted devices yet.")
+                        .size(13.0)
+                        .color(norte::TEXT_MUTED),
                 );
             } else {
                 for device in &snapshot.trusted_devices {
@@ -623,6 +477,7 @@ impl HostApp {
                         .corner_radius(8)
                         .inner_margin(14)
                         .show(ui, |ui| {
+                            ui.set_min_width(ui.available_width());
                             ui.horizontal(|ui| {
                                 ui.vertical(|ui| {
                                     ui.label(
@@ -630,8 +485,7 @@ impl HostApp {
                                     );
                                     ui.label(
                                         RichText::new(format!(
-                                            "{} · {} · {}",
-                                            device.device_id,
+                                            "{}   {}",
                                             device.platform,
                                             permissions_summary(device.permissions)
                                         ))
@@ -673,58 +527,59 @@ impl HostApp {
             .corner_radius(8)
             .inner_margin(14)
             .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(&client.display_name).size(15.0).strong());
                             if client.muted {
-                                badge(ui, "MUTED", norte::WARNING);
+                                badge(ui, "Muted", norte::WARNING);
                             }
                             if inputs_paused {
-                                badge(ui, "PAUSED", norte::WARNING);
+                                badge(ui, "Paused", norte::WARNING);
                             }
                             if client.input_mode == InputMode::Gamepad {
-                                badge(ui, "GAMEPAD MODE", norte::ACCENT);
+                                badge(ui, "Gamepad mode", norte::INFO);
                             }
                         });
                         ui.label(
-                            RichText::new(format!(
-                                "{} · {} · {}",
-                                client.platform, client.address, client.device_id
-                            ))
-                            .size(12.0)
-                            .color(norte::TEXT_MUTED),
+                            RichText::new(&client.address)
+                                .size(12.0)
+                                .monospace()
+                                .color(norte::TEXT_MUTED),
                         );
-                        ui.label(
-                            RichText::new(format!(
-                                "Connected {} · last heartbeat {}s ago · held inputs: {}",
-                                format_duration(client.connected_secs),
-                                client.last_seen_secs_ago,
-                                client.held_input_count
-                            ))
-                            .size(12.0)
-                            .color(norte::TEXT_MUTED),
-                        );
+                        let mut status =
+                            format!("Connected {}", format_duration(client.connected_secs));
+                        if client.last_seen_secs_ago > 5 {
+                            status.push_str(&format!(
+                                "   Last seen {}s ago",
+                                client.last_seen_secs_ago
+                            ));
+                        }
+                        if client.held_input_count > 0 {
+                            status.push_str(&format!("   {} inputs held", client.held_input_count));
+                        }
+                        ui.label(RichText::new(status).size(12.0).color(norte::TEXT_MUTED));
                     });
                 });
 
                 ui.add_space(10.0);
                 ui.horizontal_wrapped(|ui| {
-                    if permission_button(ui, "G Gamepad", client.permissions.gamepad).clicked() {
+                    if permission_button(ui, "Gamepad", client.permissions.gamepad).clicked() {
                         self.server.send(HostCommand::SetPermission {
                             client_id: client.client_id.clone(),
                             kind: PermissionKind::Gamepad,
                             allowed: !client.permissions.gamepad,
                         });
                     }
-                    if permission_button(ui, "M Mouse", client.permissions.mouse).clicked() {
+                    if permission_button(ui, "Mouse", client.permissions.mouse).clicked() {
                         self.server.send(HostCommand::SetPermission {
                             client_id: client.client_id.clone(),
                             kind: PermissionKind::Mouse,
                             allowed: !client.permissions.mouse,
                         });
                     }
-                    if permission_button(ui, "K Keyboard", client.permissions.keyboard).clicked() {
+                    if permission_button(ui, "Keyboard", client.permissions.keyboard).clicked() {
                         self.server.send(HostCommand::SetPermission {
                             client_id: client.client_id.clone(),
                             kind: PermissionKind::Keyboard,
@@ -736,9 +591,9 @@ impl HostApp {
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
                         let slot_label = if client.permissions.gamepad_slot == 0 {
-                            "Gamepad slot: unassigned".to_owned()
+                            "Slot: none available".to_owned()
                         } else {
-                            format!("Gamepad slot: P{}", client.permissions.gamepad_slot)
+                            format!("Slot: P{}", client.permissions.gamepad_slot)
                         };
                         ui.label(
                             RichText::new(slot_label)
@@ -746,11 +601,14 @@ impl HostApp {
                                 .color(norte::TEXT_MUTED),
                         );
                         for slot in 1..=MAX_GAMEPAD_SLOTS {
-                            let reserved =
-                                snapshot.gamepad.physical_mask & (1 << (slot - 1)) != 0;
+                            let reserved = snapshot.gamepad.physical_mask & (1 << (slot - 1)) != 0;
                             let active = client.permissions.gamepad_slot == slot;
-                            let response =
-                                slot_button(ui, &format!("P{slot}"), active, !reserved);
+                            let response = slot_button(ui, &format!("P{slot}"), active, !reserved);
+                            let response = if reserved {
+                                response.on_disabled_hover_text("Reserved by a physical controller")
+                            } else {
+                                response
+                            };
                             if response.clicked() && !active {
                                 self.server.send(HostCommand::SetGamepadSlot {
                                     client_id: client.client_id.clone(),
@@ -759,6 +617,11 @@ impl HostApp {
                             }
                         }
                     });
+                    ui.label(
+                        RichText::new("Selecting an occupied slot swaps clients.")
+                            .size(11.0)
+                            .color(norte::TEXT_MUTED),
+                    );
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
@@ -779,10 +642,12 @@ impl HostApp {
                     }
                     if ui
                         .add(
-                            egui::Button::new(RichText::new("Kick").size(13.0).color(norte::DANGER))
-                                .fill(norte::SURFACE_RAISED)
-                                .stroke(Stroke::new(1.0, norte::DANGER))
-                                .corner_radius(6),
+                            egui::Button::new(
+                                RichText::new("Disconnect").size(13.0).color(norte::DANGER),
+                            )
+                            .fill(norte::SURFACE_RAISED)
+                            .stroke(Stroke::new(1.0, norte::DANGER))
+                            .corner_radius(6),
                         )
                         .clicked()
                     {
@@ -790,13 +655,6 @@ impl HostApp {
                             client_id: client.client_id.clone(),
                         });
                     }
-                    ui.label(
-                        RichText::new(
-                            "Mouse and keyboard have a single owner; granting one to this client revokes them from others.",
-                        )
-                        .size(11.0)
-                        .color(norte::TEXT_MUTED),
-                    );
                 });
             });
     }
@@ -820,6 +678,19 @@ impl HostApp {
             ui.add_space(12.0);
         }
 
+        let starting = snapshot
+            .clients
+            .iter()
+            .any(|client| client.permissions.gamepad && client.input_mode == InputMode::Gamepad);
+        let (status_color, status_label) = if snapshot.gamepad.error.is_some() {
+            (norte::DANGER, "Helper failed")
+        } else if snapshot.gamepad.helper_running {
+            (norte::SUCCESS, "Helper running")
+        } else if starting {
+            (norte::INFO, "Starting helper. Approve the UAC prompt.")
+        } else {
+            (norte::TEXT_MUTED, "Helper not running")
+        };
         if let Some(error) = &snapshot.gamepad.error {
             Frame::new()
                 .fill(Color32::from_rgba_unmultiplied(0xF2, 0x6E, 0x6E, 24))
@@ -828,10 +699,12 @@ impl HostApp {
                 .inner_margin(14)
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new(format!("Gamepad helper error: {error}"))
+                        RichText::new("Gamepad helper couldn't start")
                             .size(13.0)
+                            .strong()
                             .color(norte::DANGER),
                     );
+                    ui.label(RichText::new(error).size(12.0).color(norte::TEXT_MUTED));
                 });
             ui.add_space(12.0);
         }
@@ -839,23 +712,12 @@ impl HostApp {
         card(ui, |ui| {
             ui.horizontal(|ui| {
                 let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
-                let (color, label) = if snapshot.gamepad.helper_running {
-                    (norte::SUCCESS, "Gamepad helper running")
-                } else {
-                    (norte::TEXT_MUTED, "Gamepad helper idle")
-                };
-                ui.painter().circle_filled(dot_rect.center(), 5.0, color);
-                ui.label(RichText::new(label).size(18.0).strong());
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    badge(ui, "M4", norte::ACCENT);
-                });
+                ui.painter()
+                    .circle_filled(dot_rect.center(), 5.0, status_color);
+                ui.label(RichText::new(status_label).size(18.0).strong());
             });
             ui.add_space(10.0);
-            info_row(
-                ui,
-                "Backend",
-                "HIDMaestro · Xbox 360 Controller (Wired) · elevated helper",
-            );
+            info_row(ui, "Driver", "HIDMaestro (Xbox 360 Controller)");
             let physical = slot_list(snapshot.gamepad.physical_mask);
             info_row(
                 ui,
@@ -877,27 +739,80 @@ impl HostApp {
                     .collect::<Vec<_>>()
                     .join(", ")
             };
-            info_row(ui, "Active controllers", &active);
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                let retry = egui::Button::new(RichText::new("Retry gamepad helper").size(13.0))
+            info_row(ui, "Virtual controllers", &active);
+            if snapshot.gamepad.helper_running || snapshot.gamepad.error.is_some() {
+                ui.add_space(8.0);
+                let label = if snapshot.gamepad.helper_running {
+                    "Restart helper"
+                } else {
+                    "Retry helper"
+                };
+                let retry = egui::Button::new(RichText::new(label).size(13.0))
                     .fill(norte::SURFACE_RAISED)
                     .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
                     .corner_radius(6);
                 if ui.add(retry).clicked() {
                     self.server.send(HostCommand::RestartGamepadHelper);
                 }
+            }
+            if !snapshot.gamepad.helper_running {
                 ui.label(
-                    RichText::new(
-                        "The helper starts elevated through UAC when a client enters gamepad mode and exits when the last controller is removed.",
-                    )
-                    .size(11.0)
-                    .color(norte::TEXT_MUTED),
+                    RichText::new("Runs elevated while a gamepad is active.")
+                        .size(11.0)
+                        .color(norte::TEXT_MUTED),
                 );
-            });
+            }
         });
 
         ui.add_space(16.0);
+
+        let waiting: Vec<&ClientView> = snapshot
+            .clients
+            .iter()
+            .filter(|client| client.permissions.gamepad && client.permissions.gamepad_slot == 0)
+            .collect();
+        if !waiting.is_empty() {
+            Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(0xF2, 0xC9, 0x4C, 24))
+                .stroke(Stroke::new(1.0, norte::WARNING))
+                .corner_radius(8)
+                .inner_margin(14)
+                .show(ui, |ui| {
+                    ui.label(RichText::new("No free slot").size(15.0).strong());
+                    for client in &waiting {
+                        ui.label(
+                            RichText::new(&client.display_name)
+                                .size(13.0)
+                                .color(norte::TEXT_MUTED),
+                        );
+                    }
+                    ui.label(
+                        RichText::new(
+                            "Disconnect a client or remove gamepad access to free a slot.",
+                        )
+                        .size(12.0)
+                        .color(norte::TEXT_MUTED),
+                    );
+                });
+            ui.add_space(12.0);
+        }
+
+        let has_gamepad_clients = snapshot
+            .clients
+            .iter()
+            .any(|client| client.permissions.gamepad);
+        if !has_gamepad_clients {
+            card(ui, |ui| {
+                ui.label(
+                    RichText::new(
+                        "No clients have gamepad access. Grant Gamepad permission in Connected.",
+                    )
+                    .size(13.0)
+                    .color(norte::TEXT_MUTED),
+                );
+            });
+            ui.add_space(12.0);
+        }
 
         for slot in 1..=MAX_GAMEPAD_SLOTS {
             let reserved = snapshot.gamepad.physical_mask & (1 << (slot - 1)) != 0;
@@ -906,38 +821,44 @@ impl HostApp {
             });
             Frame::new()
                 .fill(norte::SURFACE_OVERLAY)
-                .stroke(Stroke::new(1.0, norte::BORDER))
+                .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
                 .corner_radius(8)
-                .inner_margin(14)
+                .inner_margin(10)
                 .show(ui, |ui| {
+                    ui.set_min_width(ui.available_width());
+                    let slot_color = if reserved {
+                        norte::WARNING
+                    } else if owner.is_some() {
+                        if snapshot.gamepad.controllers.contains(&slot) {
+                            norte::ACCENT
+                        } else {
+                            norte::INFO
+                        }
+                    } else {
+                        norte::TEXT_MUTED
+                    };
                     ui.horizontal(|ui| {
-                        badge(ui, &format!("P{slot}"), norte::ACCENT);
+                        badge(ui, &format!("P{slot}"), slot_color);
                         if reserved {
-                            ui.label(
-                                RichText::new("Occupied by a physical controller")
-                                    .size(15.0)
-                                    .strong(),
-                            );
+                            ui.label(RichText::new("Physical controller").size(15.0).strong());
                         } else if let Some(client) = owner {
                             ui.label(RichText::new(&client.display_name).size(15.0).strong());
                             if client.input_mode == InputMode::Gamepad {
-                                badge(ui, "GAMEPAD MODE", norte::ACCENT);
+                                badge(ui, "Gamepad mode", norte::INFO);
                             }
                             if client.muted {
-                                badge(ui, "MUTED", norte::WARNING);
+                                badge(ui, "Muted", norte::WARNING);
                             }
-                            if client.permissions.gamepad {
-                                let controller_ready = snapshot.gamepad.controllers.contains(&slot);
-                                if controller_ready {
-                                    badge(ui, "CONTROLLER READY", norte::SUCCESS);
-                                } else if client.input_mode == InputMode::Gamepad {
-                                    badge(ui, "STARTING HELPER", norte::INFO);
-                                } else {
-                                    badge(ui, "WAITING FOR GAMEPAD MODE", norte::BORDER_STRONG);
-                                }
-                            }
+                            let status = if snapshot.gamepad.controllers.contains(&slot) {
+                                "Ready"
+                            } else if client.input_mode == InputMode::Gamepad {
+                                "Starting helper"
+                            } else {
+                                "Waiting for gamepad mode"
+                            };
+                            ui.label(RichText::new(status).size(12.0).color(norte::TEXT_MUTED));
                         } else {
-                            ui.label(RichText::new("Free slot").size(15.0).strong());
+                            ui.label(RichText::new("Free").size(15.0).strong());
                         }
                     });
                     if let Some(client) = owner {
@@ -961,12 +882,10 @@ impl HostApp {
                             if ui
                                 .add(
                                     egui::Button::new(
-                                        RichText::new("Revoke gamepad")
-                                            .size(12.0)
-                                            .color(norte::DANGER),
+                                        RichText::new("Remove gamepad access").size(12.0),
                                     )
                                     .fill(norte::SURFACE_RAISED)
-                                    .stroke(Stroke::new(1.0, norte::DANGER))
+                                    .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
                                     .corner_radius(6),
                                 )
                                 .clicked()
@@ -996,7 +915,7 @@ impl HostApp {
                         ui.add_space(6.0);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
-                                RichText::new("Reassign to:")
+                                RichText::new("Reassign:")
                                     .size(12.0)
                                     .color(norte::TEXT_MUTED),
                             );
@@ -1010,6 +929,12 @@ impl HostApp {
                                     active,
                                     !target_reserved,
                                 );
+                                let response = if target_reserved {
+                                    response
+                                        .on_disabled_hover_text("Reserved by a physical controller")
+                                } else {
+                                    response
+                                };
                                 if response.clicked() && !active {
                                     self.server.send(HostCommand::SetGamepadSlot {
                                         client_id: client.client_id.clone(),
@@ -1018,87 +943,23 @@ impl HostApp {
                                 }
                             }
                         });
+                        ui.label(
+                            RichText::new("Selecting an occupied slot swaps clients.")
+                                .size(11.0)
+                                .color(norte::TEXT_MUTED),
+                        );
                     }
                 });
-            ui.add_space(8.0);
-        }
-
-        let waiting: Vec<&ClientView> = snapshot
-            .clients
-            .iter()
-            .filter(|client| client.permissions.gamepad && client.permissions.gamepad_slot == 0)
-            .collect();
-        if !waiting.is_empty() {
-            card(ui, |ui| {
-                ui.label(RichText::new("Waiting for a free slot").size(15.0).strong());
-                ui.add_space(4.0);
-                for client in waiting {
-                    ui.label(
-                        RichText::new(format!(
-                            "{} · gamepad permission granted, no slot available",
-                            client.display_name
-                        ))
-                        .size(12.0)
-                        .color(norte::TEXT_MUTED),
-                    );
-                }
-            });
+            ui.add_space(6.0);
         }
     }
 
-    fn placeholder_ui(&self, ui: &mut egui::Ui) {
+    fn telemetry_ui(&self, ui: &mut egui::Ui) {
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(56.0), egui::Sense::hover());
-                ui.painter().rect_filled(
-                    rect,
-                    10,
-                    Color32::from_rgba_unmultiplied(0x47, 0x9E, 0xF5, 28),
-                );
-                ui.painter().text(
-                    rect.center(),
-                    egui::Align2::CENTER_CENTER,
-                    self.tab.icon(),
-                    egui::FontId::new(26.0, norte::icon_font()),
-                    norte::ACCENT,
-                );
-                ui.add_space(8.0);
-                ui.vertical(|ui| {
-                    ui.label(RichText::new(self.tab.label()).size(18.0).strong());
-                    ui.label(
-                        RichText::new(self.tab.description())
-                            .size(13.0)
-                            .color(norte::TEXT_MUTED),
-                    );
-                });
-            });
-
-            ui.add_space(16.0);
-            ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new("PLANNED SCOPE")
-                        .size(11.0)
-                        .strong()
-                        .color(norte::TEXT_MUTED),
-                );
-                badge(ui, &format!("ARRIVES IN {}", self.tab.stage()), norte::INFO);
-            });
-            ui.add_space(8.0);
-
-            for item in self.tab.planned() {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("•").color(norte::ACCENT));
-                    ui.label(RichText::new(*item).size(14.0));
-                });
-            }
-
-            ui.add_space(12.0);
             ui.label(
-                RichText::new(
-                    "This screen is a placeholder; the feature is planned for a later milestone.",
-                )
-                .size(12.0)
-                .color(norte::TEXT_MUTED),
+                RichText::new("Telemetry is not available yet.")
+                    .size(13.0)
+                    .color(norte::TEXT_MUTED),
             );
         });
     }
@@ -1106,11 +967,6 @@ impl HostApp {
     fn settings_ui(&mut self, ui: &mut egui::Ui, snapshot: &ServerUiState) {
         card(ui, |ui| {
             ui.label(RichText::new("Host identity").size(18.0).strong());
-            ui.label(
-                RichText::new("Saved locally to the host config file.")
-                    .size(13.0)
-                    .color(norte::TEXT_MUTED),
-            );
             ui.add_space(12.0);
 
             ui.horizontal(|ui| {
@@ -1151,13 +1007,6 @@ impl HostApp {
             {
                 self.save_config();
             }
-            ui.label(
-                RichText::new(
-                    "Enabled by default. When disabled, closing the window exits r2p Host.",
-                )
-                .size(12.0)
-                .color(norte::TEXT_MUTED),
-            );
 
             if let Some(error) = &self.config_error {
                 ui.add_space(8.0);
@@ -1179,75 +1028,14 @@ impl HostApp {
         ui.add_space(16.0);
 
         card(ui, |ui| {
-            ui.label(RichText::new("Appearance").size(18.0).strong());
-            ui.label(
-                RichText::new("Norte tokens applied to the host window.")
-                    .size(13.0)
-                    .color(norte::TEXT_MUTED),
-            );
-            ui.add_space(12.0);
-
-            let swatches = [
-                ("bg", norte::BG),
-                ("surface", norte::SURFACE),
-                ("surface-raised", norte::SURFACE_RAISED),
-                ("border", norte::BORDER),
-                ("text", norte::TEXT),
-                ("text-muted", norte::TEXT_MUTED),
-                ("accent", norte::ACCENT),
-                ("accent-strong", norte::ACCENT_STRONG),
-                ("success", norte::SUCCESS),
-                ("warning", norte::WARNING),
-                ("danger", norte::DANGER),
-                ("info", norte::INFO),
-            ];
-
-            ui.horizontal_wrapped(|ui| {
-                for (name, color) in swatches {
-                    ui.horizontal(|ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
-                        ui.painter().rect_filled(rect, 4, color);
-                        ui.painter().rect_stroke(
-                            rect,
-                            4,
-                            Stroke::new(1.0, norte::BORDER_STRONG),
-                            egui::StrokeKind::Inside,
-                        );
-                        ui.label(
-                            RichText::new(format!(
-                                "{name} #{:02X}{:02X}{:02X}",
-                                color.r(),
-                                color.g(),
-                                color.b()
-                            ))
-                            .size(12.0)
-                            .color(norte::TEXT_MUTED),
-                        );
-                    });
-                }
-            });
-        });
-
-        ui.add_space(16.0);
-
-        card(ui, |ui| {
-            ui.label(RichText::new("Storage and versions").size(18.0).strong());
+            ui.label(RichText::new("About").size(18.0).strong());
             ui.add_space(10.0);
             let rows = [
-                ("Config file", self.store.path().display().to_string()),
                 (
-                    "Log directory",
-                    r2p_core::paths::log_dir().display().to_string(),
+                    "Host ID",
+                    snapshot.host_id.chars().take(8).collect::<String>(),
                 ),
-                ("Host ID", snapshot.host_id.clone()),
                 ("Host version", r2p_core::HOST_VERSION.to_owned()),
-                (
-                    "Protocol version",
-                    format!("{PROTOCOL_MAJOR}.0.0 (Protobuf v1)"),
-                ),
-                ("Input backend", r2p_input_windows::BACKEND.to_owned()),
-                ("Media backend", r2p_media_windows::BACKEND.to_owned()),
             ];
             for (label, value) in rows {
                 ui.horizontal(|ui| {
@@ -1280,7 +1068,7 @@ impl eframe::App for HostApp {
         if snapshot.pending_pairing.is_some() || !snapshot.clients.is_empty() {
             ui.ctx().request_repaint_after(Duration::from_secs(1));
         }
-        self.side_panel(ui);
+        self.side_panel(ui, &snapshot);
         self.central_panel(ui, &snapshot);
     }
 }
@@ -1290,8 +1078,11 @@ fn card(ui: &mut egui::Ui, add_contents: impl FnOnce(&mut egui::Ui)) {
         .fill(norte::SURFACE)
         .stroke(Stroke::new(1.0, norte::BORDER))
         .corner_radius(10)
-        .inner_margin(20)
-        .show(ui, add_contents);
+        .inner_margin(16)
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add_contents(ui);
+        });
 }
 
 fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
@@ -1304,18 +1095,21 @@ fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
         ))
         .stroke(Stroke::new(1.0, color))
         .corner_radius(255)
-        .inner_margin(egui::Margin::symmetric(10, 4))
+        .inner_margin(egui::Margin::symmetric(8, 2))
         .show(ui, |ui| {
-            ui.label(RichText::new(text).size(11.0).strong().color(color));
+            ui.label(RichText::new(text).size(10.5).strong().color(color));
         });
 }
 
 fn info_row(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
-        ui.label(
-            RichText::new(format!("{label}:"))
-                .size(13.0)
-                .color(norte::TEXT_MUTED),
+        ui.add_sized(
+            [150.0, 18.0],
+            egui::Label::new(
+                RichText::new(format!("{label}:"))
+                    .size(13.0)
+                    .color(norte::TEXT_MUTED),
+            ),
         );
         ui.label(RichText::new(value).size(13.0).monospace());
     });

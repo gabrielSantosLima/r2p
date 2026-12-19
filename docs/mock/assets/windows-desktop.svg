@@ -1,5 +1,4 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
-  <title id="title">Sample Windows desktop streamed from the PC</title>
   <desc id="desc">A mock Windows 11 desktop with an open r2p host window and taskbar, used as the phone stream preview.</desc>
 
   <defs>
@@ -74,7 +73,7 @@
     <circle cx="388" cy="144" r="6" fill="#3E4650"/>
     <circle cx="408" cy="144" r="6" fill="#3E4650"/>
     <circle cx="428" cy="144" r="6" fill="#3E4650"/>
-    <text x="454" y="150" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#A5ADB8">r2p host · DESKTOP-R2P</text>
+    <text x="454" y="150" font-family="Segoe UI, Arial, sans-serif" font-size="15" fill="#A5ADB8">r2p host, DESKTOP-R2P</text>
     <rect x="1160" y="136" width="56" height="16" rx="8" fill="#173B2A"/>
     <text x="1188" y="148" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="10" font-weight="700" fill="#62D98B">ONLINE</text>
 
@@ -99,12 +98,12 @@
     <text x="418" y="418" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#A5ADB8">Telemetry</text>
 
     <circle cx="396" cy="662" r="5" fill="#62D98B"/>
-    <text x="410" y="667" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#A5ADB8">Online · LAN</text>
+    <text x="410" y="667" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#A5ADB8">Online, LAN</text>
 
     <!-- main content -->
     <text x="588" y="210" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#479EF5" letter-spacing="1.2">HOST ACTIVE</text>
     <text x="588" y="244" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="700" fill="#F3F5F8">DESKTOP-R2P</text>
-    <text x="588" y="268" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#A5ADB8">Windows 11 · 192.168.1.8 · Paired</text>
+    <text x="588" y="268" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#A5ADB8">Windows 11, 192.168.1.8, Paired</text>
 
     <rect x="1076" y="204" width="138" height="40" rx="6" fill="#479EF5"/>
     <text x="1145" y="229" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#031A30">Start game mode</text>
@@ -116,7 +115,7 @@
     <circle cx="628" cy="370" r="15" fill="#20242B" stroke="#3E4650"/>
     <text x="628" y="375" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#479EF5">JO</text>
     <text x="652" y="364" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#F3F5F8">John</text>
-    <text x="652" y="382" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#A5ADB8">Pixel 9 · Gamepad P1</text>
+    <text x="652" y="382" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#A5ADB8">Pixel 9, Gamepad P1</text>
     <rect x="826" y="356" width="28" height="20" rx="10" fill="#173B2A"/>
     <text x="840" y="370" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" fill="#62D98B">G</text>
 
@@ -124,7 +123,7 @@
     <circle cx="628" cy="436" r="15" fill="#20242B" stroke="#3E4650"/>
     <text x="628" y="441" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="11" font-weight="700" fill="#479EF5">AN</text>
     <text x="652" y="430" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#F3F5F8">Ana</text>
-    <text x="652" y="448" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#A5ADB8">Tablet · Desktop</text>
+    <text x="652" y="448" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#A5ADB8">Tablet, Desktop</text>
     <rect x="826" y="422" width="28" height="20" rx="10" fill="#173B63"/>
     <text x="840" y="436" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="9" font-weight="700" fill="#7CC4FF">M</text>
 
@@ -165,10 +164,6 @@
       <text x="1062" y="634" font-size="13" fill="#A5ADB8">Free</text>
     </g>
   </g>
-
-  <!-- sample watermark -->
-  <rect x="120" y="804" width="194" height="26" rx="13" fill="#000000" opacity="0.36"/>
-  <text x="217" y="822" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#DCE8F5" opacity="0.9">SAMPLE WINDOWS DESKTOP</text>
 
   <!-- Windows 11 style taskbar -->
   <rect x="0" y="832" width="1600" height="68" fill="url(#taskbar)"/>

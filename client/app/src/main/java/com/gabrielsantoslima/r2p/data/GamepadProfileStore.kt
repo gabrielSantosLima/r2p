@@ -8,25 +8,25 @@ import java.util.Properties
 
 /** Normalized positions (0..1) of the draggable gamepad control groups. */
 data class GamepadLayout(
-    val leftStickX: Float = 0.25f,
-    val leftStickY: Float = 0.64f,
-    val rightStickX: Float = 0.77f,
-    val rightStickY: Float = 0.82f,
-    val dpadX: Float = 0.22f,
-    val dpadY: Float = 0.86f,
-    val faceX: Float = 0.73f,
-    val faceY: Float = 0.63f,
+    val leftStickX: Float = 0.16f,
+    val leftStickY: Float = 0.41f,
+    val rightStickX: Float = 0.84f,
+    val rightStickY: Float = 0.83f,
+    val dpadX: Float = 0.14f,
+    val dpadY: Float = 0.78f,
+    val faceX: Float = 0.84f,
+    val faceY: Float = 0.42f,
     val scale: Float = 1.0f,
 ) {
     fun clamped(): GamepadLayout = copy(
-        leftStickX = leftStickX.coerceIn(0.10f, 0.90f),
-        leftStickY = leftStickY.coerceIn(0.30f, 0.94f),
-        rightStickX = rightStickX.coerceIn(0.10f, 0.90f),
-        rightStickY = rightStickY.coerceIn(0.30f, 0.94f),
-        dpadX = dpadX.coerceIn(0.10f, 0.90f),
-        dpadY = dpadY.coerceIn(0.30f, 0.94f),
-        faceX = faceX.coerceIn(0.10f, 0.90f),
-        faceY = faceY.coerceIn(0.30f, 0.94f),
+        leftStickX = leftStickX.coerceIn(0.08f, 0.92f),
+        leftStickY = leftStickY.coerceIn(0.20f, 0.84f),
+        rightStickX = rightStickX.coerceIn(0.08f, 0.92f),
+        rightStickY = rightStickY.coerceIn(0.20f, 0.84f),
+        dpadX = dpadX.coerceIn(0.08f, 0.92f),
+        dpadY = dpadY.coerceIn(0.20f, 0.84f),
+        faceX = faceX.coerceIn(0.08f, 0.92f),
+        faceY = faceY.coerceIn(0.20f, 0.84f),
         scale = scale.coerceIn(0.80f, 1.20f),
     )
 }
@@ -72,29 +72,36 @@ class GamepadProfileStore(private val file: File) {
         val properties = Properties()
         FileInputStream(file).use { properties.load(it) }
         val count = properties.getProperty(KEY_COUNT)?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+        val layoutVersion = properties.getProperty(KEY_LAYOUT_VERSION)?.toIntOrNull() ?: 1
+        val defaults = GamepadLayout()
         val profiles = (0 until count).mapNotNull { index ->
             val prefix = "profile.$index."
             val id = properties.getProperty(prefix + "id")?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
             val name = properties.getProperty(prefix + "name")?.takeIf { it.isNotBlank() }
                 ?: return@mapNotNull null
+            val layout = if (layoutVersion < LAYOUT_VERSION) {
+                defaults
+            } else {
+                GamepadLayout(
+                    leftStickX = properties.float(prefix + "layout.leftStickX", defaults.leftStickX),
+                    leftStickY = properties.float(prefix + "layout.leftStickY", defaults.leftStickY),
+                    rightStickX = properties.float(prefix + "layout.rightStickX", defaults.rightStickX),
+                    rightStickY = properties.float(prefix + "layout.rightStickY", defaults.rightStickY),
+                    dpadX = properties.float(prefix + "layout.dpadX", defaults.dpadX),
+                    dpadY = properties.float(prefix + "layout.dpadY", defaults.dpadY),
+                    faceX = properties.float(prefix + "layout.faceX", defaults.faceX),
+                    faceY = properties.float(prefix + "layout.faceY", defaults.faceY),
+                    scale = properties.float(prefix + "layout.scale", defaults.scale),
+                ).clamped()
+            }
             GamepadProfile(
                 id = id,
                 name = name,
                 sensitivity = properties.float(prefix + "sensitivity", 1.0f),
                 deadzone = properties.float(prefix + "deadzone", 0.12f),
                 vibration = properties.getProperty(prefix + "vibration", "true").toBoolean(),
-                layout = GamepadLayout(
-                    leftStickX = properties.float(prefix + "layout.leftStickX", 0.25f),
-                    leftStickY = properties.float(prefix + "layout.leftStickY", 0.64f),
-                    rightStickX = properties.float(prefix + "layout.rightStickX", 0.77f),
-                    rightStickY = properties.float(prefix + "layout.rightStickY", 0.82f),
-                    dpadX = properties.float(prefix + "layout.dpadX", 0.22f),
-                    dpadY = properties.float(prefix + "layout.dpadY", 0.86f),
-                    faceX = properties.float(prefix + "layout.faceX", 0.73f),
-                    faceY = properties.float(prefix + "layout.faceY", 0.63f),
-                    scale = properties.float(prefix + "layout.scale", 1.0f),
-                ).clamped(),
+                layout = layout,
             ).clamped()
         }.ifEmpty { listOf(GamepadProfile.defaultProfile()) }
         val activeId = properties.getProperty(KEY_ACTIVE_ID)
@@ -115,6 +122,7 @@ class GamepadProfileStore(private val file: File) {
         val profiles = state.profiles.ifEmpty { listOf(GamepadProfile.defaultProfile()) }
         properties.setProperty(KEY_COUNT, profiles.size.toString())
         properties.setProperty(KEY_ACTIVE_ID, state.activeId)
+        properties.setProperty(KEY_LAYOUT_VERSION, LAYOUT_VERSION.toString())
         profiles.forEachIndexed { index, profile ->
             val prefix = "profile.$index."
             properties.setProperty(prefix + "id", profile.id)
@@ -148,5 +156,7 @@ class GamepadProfileStore(private val file: File) {
     private companion object {
         const val KEY_COUNT = "profile.count"
         const val KEY_ACTIVE_ID = "active_id"
+        const val KEY_LAYOUT_VERSION = "layout_version"
+        const val LAYOUT_VERSION = 3
     }
 }

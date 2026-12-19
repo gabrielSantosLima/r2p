@@ -13,6 +13,7 @@ import android.view.SurfaceView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +22,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,9 +30,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -38,6 +42,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -70,7 +75,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -79,7 +83,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.gabrielsantoslima.r2p.BuildConfig
 import com.gabrielsantoslima.r2p.R
 import com.gabrielsantoslima.r2p.data.TrustedHost
@@ -135,19 +144,12 @@ private fun AppHeader(tab: ClientTab) {
     ) {
         BrandMark(size = 30.dp)
         Spacer(Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "r2p",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-            )
-            Text(
-                text = "client · ${tab.label}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NorteColors.TextMuted,
-            )
-        }
-        StageBadge("M2 · FOUNDATION", NorteColors.Accent)
+        Text(
+            text = "r2p",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -207,12 +209,7 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
             .padding(20.dp),
     ) {
         Text("Hosts", style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Find r2p hosts on the local network or connect by IP.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NorteColors.TextMuted,
-        )
+        Spacer(Modifier.height(12.dp))
 
         if (state.notice != null) {
             Spacer(Modifier.height(12.dp))
@@ -248,20 +245,12 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
         } else {
             NorteCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Local network discovery", style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = if (state.scanning) {
-                                "Scanning for _r2p._tcp. hosts…"
-                            } else {
-                                "mDNS/DNS-SD discovery"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = NorteColors.TextMuted,
-                        )
-                    }
-                    Button(onClick = {
+                    Text(
+                        text = if (state.scanning) "Scanning…" else "Local network",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedButton(onClick = {
                         if (state.scanning) viewModel.stopScan() else viewModel.startScan()
                     }) {
                         Text(if (state.scanning) "Stop" else "Scan")
@@ -285,13 +274,7 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
         Spacer(Modifier.height(18.dp))
         NorteCard {
             Text("Add by IP", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Use this when mDNS is unavailable or blocked.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NorteColors.TextMuted,
-            )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = state.manualHostInput,
                 onValueChange = viewModel::updateManualHost,
@@ -301,7 +284,7 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
                 colors = norteTextFieldColors(),
             )
             Spacer(Modifier.height(10.dp))
-            Button(
+            OutlinedButton(
                 onClick = viewModel::connectManual,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -315,7 +298,7 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
         if (state.trustedHosts.isEmpty()) {
             NorteCard {
                 Text(
-                    text = "No trusted hosts yet. Pair with a host using the six-digit PIN shown on the PC.",
+                    text = "No trusted hosts yet.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = NorteColors.TextMuted,
                 )
@@ -512,13 +495,7 @@ private fun SessionScreen(state: ClientUiState, viewModel: ClientViewModel) {
             .padding(20.dp),
     ) {
         Text("Session", style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Connection status, permissions and connected clients.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
 
         when (val session = state.session) {
             SessionUiState.Disconnected -> NorteCard {
@@ -575,158 +552,11 @@ private fun SessionScreen(state: ClientUiState, viewModel: ClientViewModel) {
                     Text("Go to Hosts")
                 }
             }
-            is SessionUiState.Connected -> ConnectedSessionContent(session, viewModel)
-        }
-    }
-}
-
-@Composable
-private fun ConnectedSessionContent(
-    session: SessionUiState.Connected,
-    viewModel: ClientViewModel,
-) {
-    val ownId = session.state.sessionId
-    val ownPermissions = session.state.permissions
-    val ownSummary = session.state.clientsList.firstOrNull { it.clientId == ownId }
-
-    NorteCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(session.hostName, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "Connected · ${session.hostId.take(8)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NorteColors.TextMuted,
-                )
-            }
-            StageBadge("CONNECTED", NorteColors.Success)
-        }
-        Spacer(Modifier.height(14.dp))
-        InfoRow("Latency", session.latencyMs?.let { "$it ms" } ?: "measuring…")
-        InfoRow("Heartbeat", "every 2 s")
-        InfoRow("Your session", ownId.take(8))
-        if (session.state.inputsPaused) {
-            Spacer(Modifier.height(10.dp))
-            WarningCard("All remote inputs are paused by the host.")
-        }
-        if (ownSummary?.muted == true) {
-            Spacer(Modifier.height(10.dp))
-            WarningCard("Your inputs are muted by the host.")
-        }
-    }
-
-    Spacer(Modifier.height(16.dp))
-    NorteCard {
-        Text("Your permissions", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "Controlled by the host. Input injection arrives in M3.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PermissionChip("G Gamepad", ownPermissions?.gamepad == true)
-            PermissionChip("M Mouse", ownPermissions?.mouse == true)
-            PermissionChip("K Keyboard", ownPermissions?.keyboard == true)
-        }
-    }
-
-    Spacer(Modifier.height(16.dp))
-    NorteCard {
-        Text("Connected clients", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(10.dp))
-        for (client in session.state.clientsList) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = client.device.displayName.ifBlank { "Device" },
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        if (client.clientId == ownId) {
-                            Spacer(Modifier.width(6.dp))
-                            StageBadge("THIS DEVICE", NorteColors.Accent)
-                        }
-                        if (client.muted) {
-                            Spacer(Modifier.width(6.dp))
-                            StageBadge("MUTED", NorteColors.Warning)
-                        }
-                    }
-                    Text(
-                        text = "${client.device.platform.ifBlank { "unknown" }} · " +
-                            "${client.device.deviceId.take(12)} · " +
-                            permissionsSummary(client.permissions),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NorteColors.TextMuted,
-                    )
-                }
+            is SessionUiState.Connected -> NorteCard {
+                Text("Connected to ${session.hostName}", style = MaterialTheme.typography.titleMedium)
             }
         }
     }
-
-    Spacer(Modifier.height(16.dp))
-    Button(
-        onClick = viewModel::disconnectSession,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = NorteColors.SurfaceRaised,
-            contentColor = NorteColors.Danger,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Text("Disconnect")
-    }
-}
-
-@Composable
-private fun WarningCard(text: String) {
-    val shape = RoundedCornerShape(NorteRadius.Md)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(NorteColors.Warning.copy(alpha = 0.14f))
-            .border(1.dp, NorteColors.Warning, shape)
-            .padding(10.dp),
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = NorteColors.Warning,
-        )
-    }
-}
-
-@Composable
-private fun PermissionChip(label: String, active: Boolean) {
-    val shape = RoundedCornerShape(NorteRadius.Md)
-    val borderColor = if (active) NorteColors.Success else NorteColors.BorderStrong
-    val textColor = if (active) NorteColors.Success else NorteColors.TextMuted
-    Box(
-        modifier = Modifier
-            .clip(shape)
-            .background(if (active) NorteColors.Success.copy(alpha = 0.14f) else NorteColors.SurfaceRaised)
-            .border(1.dp, borderColor, shape)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-    ) {
-        Text(text = label, style = MaterialTheme.typography.labelMedium, color = textColor)
-    }
-}
-
-private fun permissionsSummary(permissions: ClientPermissions?): String {
-    if (permissions == null) return "No input permissions"
-    val parts = buildList {
-        if (permissions.mouse) add("Mouse")
-        if (permissions.keyboard) add("Keyboard")
-        if (permissions.gamepad) add("Gamepad")
-    }
-    return if (parts.isEmpty()) "No input permissions" else parts.joinToString(", ")
 }
 
 @Composable
@@ -738,14 +568,7 @@ private fun PlaceholderScreen(tab: ClientTab) {
             .padding(20.dp),
     ) {
         Text(tab.label, style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = tab.description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(20.dp))
-
+        Spacer(Modifier.height(16.dp))
         NorteCard {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
@@ -763,49 +586,8 @@ private fun PlaceholderScreen(tab: ClientTab) {
                     )
                 }
                 Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(tab.label, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = tab.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NorteColors.TextMuted,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-            if (tab.planned.isEmpty()) {
                 Text(
-                    text = "Available from the session dock while connected to a host.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = NorteColors.TextMuted,
-                )
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "PLANNED SCOPE",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NorteColors.TextMuted,
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    StageBadge("ARRIVES IN ${tab.stage}", NorteColors.Info)
-                }
-                Spacer(Modifier.height(10.dp))
-
-                for (item in tab.planned) {
-                    Row(modifier = Modifier.padding(vertical = 3.dp)) {
-                        Text(
-                            text = "•",
-                            color = NorteColors.Accent,
-                            modifier = Modifier.width(16.dp),
-                        )
-                        Text(text = item, style = MaterialTheme.typography.bodyLarge)
-                    }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    text = "This screen is a placeholder; the feature is planned for a later milestone.",
+                    text = tab.description,
                     style = MaterialTheme.typography.bodyMedium,
                     color = NorteColors.TextMuted,
                 )
@@ -823,23 +605,11 @@ private fun SettingsScreen(state: ClientUiState, viewModel: ClientViewModel) {
             .padding(20.dp),
     ) {
         Text("Settings", style = MaterialTheme.typography.headlineLarge)
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Client configuration, device identity and trusted hosts.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = NorteColors.TextMuted,
-        )
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
 
         NorteCard {
             Text("Device", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "The display name is shown to the host when pairing or connecting.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NorteColors.TextMuted,
-            )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
             OutlinedTextField(
                 value = state.displayName,
                 onValueChange = viewModel::updateDisplayName,
@@ -849,8 +619,7 @@ private fun SettingsScreen(state: ClientUiState, viewModel: ClientViewModel) {
                 colors = norteTextFieldColors(),
             )
             Spacer(Modifier.height(12.dp))
-            InfoRow("Device ID", viewModel.deviceId)
-            InfoRow("Device key", "EC P-256 in Android Keystore")
+            InfoRow("Device ID", viewModel.deviceId.take(8))
             if (state.configError != null) {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -864,12 +633,6 @@ private fun SettingsScreen(state: ClientUiState, viewModel: ClientViewModel) {
         Spacer(Modifier.height(16.dp))
         NorteCard {
             Text("Trusted hosts", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Hosts whose certificate fingerprint is pinned on this device.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NorteColors.TextMuted,
-            )
             Spacer(Modifier.height(10.dp))
             if (state.trustedHosts.isEmpty()) {
                 Text(
@@ -904,59 +667,10 @@ private fun SettingsScreen(state: ClientUiState, viewModel: ClientViewModel) {
 
         Spacer(Modifier.height(16.dp))
         NorteCard {
-            Text("Appearance", style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Norte dark theme tokens applied to Compose.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NorteColors.TextMuted,
-            )
-            Spacer(Modifier.height(14.dp))
-            val swatches = listOf(
-                "bg" to NorteColors.Bg,
-                "surface" to NorteColors.Surface,
-                "surface-raised" to NorteColors.SurfaceRaised,
-                "border" to NorteColors.Border,
-                "text" to NorteColors.Text,
-                "text-muted" to NorteColors.TextMuted,
-                "accent" to NorteColors.Accent,
-                "accent-strong" to NorteColors.AccentStrong,
-                "success" to NorteColors.Success,
-                "warning" to NorteColors.Warning,
-                "danger" to NorteColors.Danger,
-                "info" to NorteColors.Info,
-            )
-            for ((name, color) in swatches) {
-                Row(
-                    modifier = Modifier.padding(vertical = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .clip(RoundedCornerShape(NorteRadius.Sm))
-                            .background(color)
-                            .border(1.dp, NorteColors.BorderStrong, RoundedCornerShape(NorteRadius.Sm)),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "$name  #${color.toHex()}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = NorteColors.TextMuted,
-                    )
-                }
-            }
-        }
-
-        Spacer(Modifier.height(16.dp))
-        NorteCard {
             Text("About", style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(12.dp))
             InfoRow("App version", BuildConfig.VERSION_NAME)
-            InfoRow("Protocol version", "1.0.0 (Protobuf v1)")
-            InfoRow("Config file", state.configPath)
-            InfoRow("Theme", "Norte · dark only")
-            InfoRow("Icons", "Vector assets equivalent to Fluent set")
+            InfoRow("Protocol version", "1.0.0")
         }
     }
 }
@@ -1041,37 +755,43 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
     var showTrackpad by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableStateOf(false) }
     var showGamepadSettings by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
+    var showDisconnectConfirm by remember { mutableStateOf(false) }
 
     BackHandler(
-        enabled = state.gamepadMode &&
-            !showQuickMenu &&
-            !showGamepadSettings &&
-            !showTrackpad &&
-            !showKeyboard,
+        enabled = state.gamepadEditingLayout ||
+            showTrackpad ||
+            showKeyboard ||
+            (state.gamepadMode && !showQuickMenu && !showGamepadSettings),
     ) {
-        viewModel.exitGamepadMode()
+        when {
+            state.gamepadEditingLayout -> viewModel.setGamepadEditingLayout(false)
+            showTrackpad -> showTrackpad = false
+            showKeyboard -> showKeyboard = false
+            state.gamepadMode -> viewModel.exitGamepadMode()
+        }
     }
 
     DisposableEffect(Unit) {
         val activity = context.findActivity()
         val previous = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val controller = activity?.window?.let { window ->
+            WindowCompat.getInsetsController(window, window.decorView).also { controller ->
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
         onDispose {
+            controller?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation =
                 previous ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
-    LaunchedEffect(notice) {
-        if (notice != null) {
-            delay(2_200)
-            notice = null
-        }
-    }
-
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val wide = maxWidth / maxHeight > 16f / 9f
             AndroidView(
                 factory = { ctx ->
                     SurfaceView(ctx).apply {
@@ -1096,14 +816,12 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                     }
                 },
                 modifier = Modifier
-                    .align(if (state.gamepadMode) Alignment.TopCenter else Alignment.Center)
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
+                    .align(Alignment.Center)
                     .then(
-                        if (state.gamepadMode) {
-                            Modifier.statusBarsPadding().padding(top = 48.dp)
+                        if (wide) {
+                            Modifier.fillMaxHeight().aspectRatio(16f / 9f)
                         } else {
-                            Modifier
+                            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                         },
                     ),
             )
@@ -1153,48 +871,37 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            OverlayIconButton(
-                iconRes = R.drawable.ic_menu,
-                contentDescription = "Quick menu",
-            ) {
-                showQuickMenu = true
-            }
             if (state.gamepadMode) {
+                Spacer(Modifier.weight(1f))
+                OverlayIconButton(
+                    iconRes = R.drawable.ic_menu,
+                    contentDescription = "Quick menu",
+                ) {
+                    showQuickMenu = true
+                }
                 Spacer(Modifier.width(8.dp))
                 GamepadSlotBadge(session.state.permissions.gamepad, session.state.permissions.gamepadSlot)
                 Spacer(Modifier.width(8.dp))
                 OverlayIconButton(
                     iconRes = R.drawable.ic_settings,
-                    contentDescription = "Gamepad layout",
+                    contentDescription = "Gamepad settings",
                 ) {
                     showGamepadSettings = true
                 }
-            }
-            Spacer(Modifier.weight(1f))
-            TelemetryPill(session.latencyMs, media)
-        }
-
-        if (notice != null) {
-            val shape = RoundedCornerShape(NorteRadius.Pill)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 108.dp)
-                    .clip(shape)
-                    .background(NorteColors.SurfaceOverlay.copy(alpha = 0.92f))
-                    .border(1.dp, NorteColors.Border, shape)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                Text(
-                    text = notice.orEmpty(),
-                    color = NorteColors.Text,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Spacer(Modifier.weight(1f))
+            } else {
+                OverlayIconButton(
+                    iconRes = R.drawable.ic_menu,
+                    contentDescription = "Quick menu",
+                ) {
+                    showQuickMenu = true
+                }
+                Spacer(Modifier.weight(1f))
+                TelemetryPill(session.latencyMs, media)
             }
         }
 
@@ -1281,7 +988,7 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 },
                 onDisconnect = {
                     showQuickMenu = false
-                    viewModel.disconnectSession()
+                    showDisconnectConfirm = true
                 },
             )
         }
@@ -1293,13 +1000,39 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 onDismiss = { showGamepadSettings = false },
             )
         }
+
+        if (showDisconnectConfirm) {
+            AlertDialog(
+                onDismissRequest = { showDisconnectConfirm = false },
+                title = { Text("Disconnect?") },
+                text = { Text("The session will end and the host will release all inputs.") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showDisconnectConfirm = false
+                            viewModel.disconnectSession()
+                        },
+                    ) {
+                        Text("Disconnect", color = NorteColors.Danger)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showDisconnectConfirm = false }) { Text("Cancel") }
+                },
+            )
+        }
     }
 }
 
 @Composable
 private fun GamepadSlotBadge(granted: Boolean, slot: Int) {
     val assigned = granted && slot in 1..4
-    val shape = RoundedCornerShape(NorteRadius.Pill)
+    val label = when {
+        !granted -> "No access"
+        !assigned -> "No slot"
+        else -> "P$slot"
+    }
+    val shape = RoundedCornerShape(NorteRadius.Md)
     Box(
         modifier = Modifier
             .clip(shape)
@@ -1309,13 +1042,13 @@ private fun GamepadSlotBadge(granted: Boolean, slot: Int) {
                 if (assigned) NorteColors.Accent else NorteColors.Warning,
                 shape,
             )
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
-            text = if (assigned) "P$slot" else "NO SLOT",
+            text = label,
             color = if (assigned) NorteColors.Text else NorteColors.Warning,
             style = MaterialTheme.typography.labelMedium,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = if (assigned) FontFamily.Monospace else FontFamily.Default,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -1348,20 +1081,23 @@ private fun OverlayIconButton(
 @Composable
 private fun TelemetryPill(latencyMs: Long?, media: MediaStats) {
     val shape = RoundedCornerShape(NorteRadius.Pill)
-    val e2e = media.e2eP50Ms?.let { String.format(Locale.US, "%.0f ms", it) } ?: "—"
     val rtt = latencyMs?.let { "$it ms" } ?: "—"
-    val text = "$rtt · ${media.fps} fps · $e2e"
+    val text = if (media.fps > 0) {
+        "RTT $rtt  ${media.fps} fps"
+    } else {
+        "RTT $rtt"
+    }
     Box(
         modifier = Modifier
             .clip(shape)
             .background(NorteColors.SurfaceOverlay.copy(alpha = 0.86f))
             .border(1.dp, NorteColors.Border, shape)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(
             text = text,
             color = NorteColors.Text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
         )
     }
@@ -1414,78 +1150,121 @@ private fun QuickMenuDialog(
     val ownId = session.state.sessionId
     val ownPermissions = session.state.permissions
     val ownSummary = session.state.clientsList.firstOrNull { it.clientId == ownId }
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        title = { Text("Session") },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                Text(session.hostName, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "Host ${session.hostId.take(8)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = NorteColors.TextMuted,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Spacer(Modifier.height(12.dp))
-                InfoRow("Latency", session.latencyMs?.let { "$it ms" } ?: "measuring…")
-                InfoRow("Stream", "${media.width}×${media.height} @ ${media.fps} fps")
-                InfoRow(
-                    "End-to-end",
-                    media.e2eP50Ms?.let {
-                        String.format(Locale.US, "p50 %.0f ms · p95 %.0f ms", it, media.e2eP95Ms ?: it)
-                    } ?: "measuring…",
-                )
-                InfoRow("Bitrate", "${media.bitrateKbps} kbps")
-                InfoRow("Loss", "${media.lossPermille / 10.0}%")
-                InfoRow(
-                    "Permissions",
-                    permissionsSummary(ownPermissions),
-                )
-                InfoRow(
-                    "Clients",
-                    session.state.clientsList.size.toString(),
-                )
-                if (session.state.inputsPaused) {
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val bodyMax = maxOf(120.dp, maxHeight - 100.dp)
+            Surface(
+                shape = RoundedCornerShape(NorteRadius.Lg),
+                color = NorteColors.Surface,
+                border = BorderStroke(1.dp, NorteColors.Border),
+                modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(),
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Session",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onDismiss) { Text("Close") }
+                    }
                     Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "All remote inputs are paused by the host.",
-                        color = NorteColors.Warning,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                if (ownSummary?.muted == true) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Your inputs are muted by the host.",
-                        color = NorteColors.Warning,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = if (gamepadMode) onExitGamepadMode else onEnterGamepadMode,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(if (gamepadMode) "Desktop controls" else "Game mode")
-                }
-                Spacer(Modifier.height(6.dp))
-                OutlinedButton(
-                    onClick = onOpenGamepadSettings,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("Gamepad layout & profiles")
+                    Row(modifier = Modifier.heightIn(max = bodyMax)) {
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            Text(session.hostName, style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                text = "Host ID ${session.hostId.take(8)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NorteColors.TextMuted,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            InfoRow("RTT", session.latencyMs?.let { "$it ms" } ?: "—")
+                            InfoRow("Stream", "${media.width}×${media.height} @ ${media.fps} fps")
+                            InfoRow(
+                                "E2E p50",
+                                media.e2eP50Ms?.let { String.format(Locale.US, "%.0f ms", it) } ?: "—",
+                            )
+                            InfoRow(
+                                "E2E p95",
+                                media.e2eP95Ms?.let { String.format(Locale.US, "%.0f ms", it) } ?: "—",
+                            )
+                            InfoRow(
+                                "Bitrate",
+                                if (media.bitrateKbps > 0) {
+                                    String.format(Locale.US, "%.1f Mbps", media.bitrateKbps / 1000.0)
+                                } else {
+                                    "—"
+                                },
+                            )
+                            InfoRow("Loss", "${media.lossPermille / 10.0}%")
+                            InfoRow("Permissions", permissionsSummary(ownPermissions))
+                            InfoRow("Clients", session.state.clientsList.size.toString())
+                            if (session.state.inputsPaused) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Remote inputs are paused by the host.",
+                                    color = NorteColors.Warning,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                            if (ownSummary?.muted == true) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Your inputs are muted by the host.",
+                                    color = NorteColors.Warning,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(20.dp))
+                        Column(
+                            modifier = Modifier.width(220.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = if (gamepadMode) onExitGamepadMode else onEnterGamepadMode,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(if (gamepadMode) "Exit game mode" else "Enter game mode")
+                            }
+                            OutlinedButton(
+                                onClick = onOpenGamepadSettings,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Gamepad settings")
+                            }
+                            OutlinedButton(
+                                onClick = onDisconnect,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    contentColor = NorteColors.Danger,
+                                ),
+                            ) {
+                                Text("Disconnect")
+                            }
+                        }
+                    }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDisconnect) {
-                Text("Disconnect", color = NorteColors.Danger)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Close") }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -1582,7 +1361,7 @@ private fun TrackpadPanel(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Drag to move · two fingers to scroll · tap to click",
+                text = "Drag to move. Two fingers to scroll. Tap to click.",
                 color = NorteColors.TextMuted,
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -1822,6 +1601,20 @@ private fun KeyboardPanel(
     }
 }
 
+private fun permissionsSummary(permissions: ClientPermissions): String {
+    val parts = mutableListOf<String>()
+    if (permissions.mouse) parts += "Mouse"
+    if (permissions.keyboard) parts += "Keyboard"
+    if (permissions.gamepad) {
+        parts += if (permissions.gamepadSlot in 1..4) {
+            "Gamepad P${permissions.gamepadSlot}"
+        } else {
+            "Gamepad"
+        }
+    }
+    return if (parts.isEmpty()) "None" else parts.joinToString(", ")
+}
+
 private fun Context.findActivity(): Activity? {
     var context = this
     while (context is ContextWrapper) {
@@ -1830,6 +1623,3 @@ private fun Context.findActivity(): Activity? {
     }
     return null
 }
-
-private fun Color.toHex(): String =
-    Integer.toHexString(toArgb() and 0xFFFFFF).uppercase().padStart(6, '0')

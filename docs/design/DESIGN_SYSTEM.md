@@ -198,9 +198,9 @@ Use monospace for addresses, ports, PINs, latency, bitrate, FPS and code. Keep h
 
 - **Host discovery:** page header, network status, host cards/list, manual IP add card, empty state when no hosts are found ("No hosts found. Check the local network or add one by IP.").
 - **Pairing flow:** pending state on host, PIN display, approve/reject actions, success alert ("Trusted device saved") and error alert ("PIN expired").
-- **Connected immersive mode (mobile):** when connected, the Android client locks to portrait and hides app chrome, header and bottom tabs. The stream fills the screen; Session keeps only a quick-menu button, one compact telemetry pill and a bottom dock (Mouse, Keyboard, Game). The trackpad is on demand via the Mouse dock button; the quick menu holds Hosts, Settings, Gamepad layout, Disconnect, Host panel (mock) and Reset sample data. Game shows only the quick menu, slot badge, layout button, gamepad controls and a small last-input pill.
+- **Connected immersive mode (mobile):** when connected, the Android client switches to landscape and hides app chrome, header and bottom tabs. The stream fills the screen; Session keeps only a quick-menu button, one compact telemetry pill and a bottom dock (Mouse, Keyboard, Game). The trackpad is on demand via the Mouse dock button; the quick menu holds Hosts, Settings, Gamepad settings and Disconnect. Game overlays the touch controls on the stream, with a quick menu, slot badge and settings button.
 - **Session permissions:** connected clients panel with permission chips, per-client mute, and explicit one-owner-at-a-time mouse/keyboard policy.
-- **Game mode:** slot assignment (`P1`–`P4`), host physical controllers take the first slots, remote keyboard/mouse off by default, HIDMaestro elevated helper notice before UAC.
+- **Game mode:** slot assignment (`P1`–`P4`), host physical controllers take the first slots, remote keyboard/mouse off by default, HIDMaestro elevated helper notice before UAC, landscape gamepad controls overlaid on the stream.
 - **Loading and errors:** buttons keep their label during loading; errors use text + icon + semantic color; network degradation shows a warning alert with the adjusted bitrate.
 - **Empty/disabled states:** disabled controls keep visible labels and explain what is missing (for example, "Waiting for PIN"); never hide the reason.
 

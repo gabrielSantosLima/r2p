@@ -36,7 +36,7 @@ class GamepadProfileStoreTest {
                 rightStickX = 0.8f,
                 rightStickY = 0.75f,
                 dpadX = 0.2f,
-                dpadY = 0.85f,
+                dpadY = 0.8f,
                 faceX = 0.7f,
                 faceY = 0.6f,
                 scale = 1.1f,

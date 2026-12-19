@@ -23,10 +23,6 @@ pub const INFO: Color32 = Color32::from_rgb(0x7A, 0xB8, 0xFF);
 
 const ICON_FAMILY: &str = "fluent-icons";
 
-pub fn icon_font() -> FontFamily {
-    FontFamily::Name(ICON_FAMILY.into())
-}
-
 fn load_first(paths: &[&str]) -> Option<Vec<u8>> {
     paths.iter().find_map(|path| std::fs::read(path).ok())
 }
@@ -108,7 +104,7 @@ fn visuals() -> Visuals {
     v.widgets.active.bg_fill = ACCENT;
     v.widgets.active.weak_bg_fill = ACCENT_STRONG;
     v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, ACCENT_CONTRAST);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
     v.widgets.active.corner_radius = CornerRadius::same(6);
 
     v.widgets.open.bg_fill = SURFACE_RAISED;

@@ -165,16 +165,16 @@ The M4 build provides:
   pairs with the host PIN and stores trusted hosts. **Session** shows connection
   state, latency, permissions, pause/mute notices and the connected-client list,
   and reconnects automatically after connection loss or a kick. When streaming
-  starts, the session switches to an immersive portrait view with the live
+  starts, the session switches to an immersive landscape view with the live
   screen, system audio, telemetry pill and a dock for **Mouse**, **Keyboard**
   and **Game**. **Mouse** opens a trackpad with drag, tap, two-finger scroll,
   **Left**, **Right** and **Hold**; **Keyboard** opens text entry, modifiers,
-  keys, shortcuts and media/system keys. **Game** switches to the virtual
-  gamepad overlay with P1–P4 slot status, touch sticks, D-pad, face buttons,
-  bumpers, triggers, rumble and a layout/profile dialog for sensitivity,
-  deadzone, scale, vibration and per-game profiles stored locally. The quick
-  menu switches between desktop controls and game mode and opens the layout
-  dialog. **Settings** persists the display name and lists trusted hosts.
+  keys, shortcuts and media/system keys. **Game** overlays the virtual gamepad
+  on the stream with P1–P4 slot status, touch sticks, D-pad, face buttons,
+  bumpers, triggers, rumble and a settings dialog for sensitivity, deadzone,
+  scale, vibration and per-game profiles stored locally. The quick menu switches
+  between desktop controls and game mode and opens the gamepad settings dialog.
+  **Settings** persists the display name and lists trusted hosts.
 
 The interactive mock in [`docs/mock/`](docs/mock/) remains the design reference
 for the product flow.
@@ -182,7 +182,7 @@ for the product flow.
 The interactive mock is the design reference for the planned flow:
 
 1. Open [`docs/mock/index.html`](docs/mock/index.html) in a browser.
-2. Switch between **Client · Android** and **Host · Windows** to explore both
+2. Switch between **Android client** and **Windows host** to explore both
    sides of the product.
 3. In the client, try host discovery, pairing with the sample PIN, the desktop
    session, trackpad, and game mode.

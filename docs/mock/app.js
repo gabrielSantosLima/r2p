@@ -179,7 +179,7 @@ function renderAll() {
   renderClientTabs();
   renderHostTabs();
 
-  $("client-identity-label").textContent = `John · ${state.deviceName}`;
+  $("client-identity-label").textContent = `John (${state.deviceName})`;
   const deviceInput = $("device-name-input");
   if (document.activeElement !== deviceInput) {
     deviceInput.value = state.deviceName;
@@ -286,7 +286,7 @@ function renderHosts() {
           <span class="mobile-host-icon">${winIcon("E7F4")}</span>
           <span class="mobile-host-main">
             <strong>${escapeHtml(host.name)}</strong>
-            <span>${escapeHtml(host.os)} · ${escapeHtml(host.ip)}</span>
+            <span>${escapeHtml(host.os)}, ${escapeHtml(host.ip)}</span>
           </span>
           ${badge}
           ${meta}
@@ -330,7 +330,7 @@ function renderSession() {
     : `<span class="trackpad-pointer" id="trackpad-pointer" hidden></span>`;
   const hint = state.pointer
     ? `Pointer ${state.pointer.x}%, ${state.pointer.y}%`
-    : "Trackpad · click or drag to move";
+    : "Click or drag to move";
   const paused = state.inputsPaused
     ? `<div class="alert alert-warning compact stream-paused" role="status">${winIcon("E769")}<span>Inputs paused by the host.</span></div>`
     : "";
@@ -356,7 +356,7 @@ function renderSession() {
       </div>
       <div class="stream-topbar compact">
         <button type="button" class="overlay-btn" id="session-menu" aria-label="Quick menu">${winIcon("E700")}</button>
-        <span class="stream-pill mono">RTT ${escapeHtml(state.telemetry.rtt)} · 1080p60</span>
+        <span class="stream-pill mono">RTT ${escapeHtml(state.telemetry.rtt)}   1080p 60 fps</span>
       </div>
       ${paused}
       <div class="stream-bottom">
@@ -395,13 +395,13 @@ function renderGamepad() {
       </div>
       <div class="gamepad-top compact">
         <button type="button" class="overlay-btn" id="gamepad-menu" aria-label="Quick menu">${winIcon("E700")}</button>
-        <span class="badge badge-success">P1 · John</span>
+        <span class="badge badge-success">P1  John</span>
         <button type="button" class="overlay-btn" id="gamepad-layout" aria-label="Gamepad layout">${winIcon("E713")}</button>
       </div>
       <div class="gamepad-layer" aria-label="Gamepad controls">
         <div class="pad-triggers">
-          <button type="button" class="pad-trigger pad-button" data-pad="L2">L2</button>
-          <button type="button" class="pad-trigger pad-button" data-pad="R2">R2</button>
+          <button type="button" class="pad-trigger pad-button" data-pad="LT">LT</button>
+          <button type="button" class="pad-trigger pad-button" data-pad="RT">RT</button>
         </div>
         <div class="pad-left">
           <button type="button" class="pad-stick pad-button" data-pad="Left stick" aria-label="Left stick"><span></span></button>
@@ -421,7 +421,6 @@ function renderGamepad() {
           <button type="button" class="pad-stick pad-button" data-pad="Right stick" aria-label="Right stick"><span></span></button>
         </div>
       </div>
-      <div class="gamepad-last" id="gamepad-last-input">Last input: ${escapeHtml(state.lastInput)}</div>
     </div>`;
 }
 
@@ -473,7 +472,7 @@ function renderHostClients() {
           <span class="avatar" aria-hidden="true">${initials(client.name)}</span>
           <span class="client-meta">
             <strong>${escapeHtml(client.name)} ${mutedBadge}</strong>
-            <span>${escapeHtml(client.device)} · ${escapeHtml(client.mode)}</span>
+            <span>${escapeHtml(client.device)}, ${escapeHtml(client.mode)}</span>
           </span>
           <span class="perm-toggle-group" aria-label="Permissions for ${escapeHtml(client.name)}">${toggles}</span>
           <button type="button" class="btn btn-ghost small" data-mute-client="${escapeHtml(client.id)}">${client.muted ? "Unmute" : "Mute"}</button>
@@ -484,7 +483,7 @@ function renderHostClients() {
 
   container.innerHTML = `
     <ul class="host-client-list">${rows}</ul>
-    <p class="helper">G gamepad · M mouse · K keyboard. Green means allowed; gray means blocked. One mouse/keyboard owner at a time.</p>`;
+    <p class="helper">G gamepad   M mouse   K keyboard</p>`;
 }
 
 function renderHostPending() {
@@ -502,7 +501,7 @@ function renderHostPending() {
           <span class="avatar" aria-hidden="true">${initials(request.name)}</span>
           <span class="client-meta">
             <strong>${escapeHtml(request.name)}</strong>
-            <span>${escapeHtml(request.device)} · Sample request</span>
+            <span>${escapeHtml(request.device)}, Sample request</span>
           </span>
         </div>
         <div class="pin-box">
@@ -817,7 +816,7 @@ function bindEvents() {
   $("start-game-mode").addEventListener("click", () => {
     state.hostTab = "slots";
     renderAll();
-    showToast("Game mode started · HIDMaestro helper ready");
+    showToast("Game mode started");
   });
 
   $("hosts-state").addEventListener("click", (event) => {
@@ -905,8 +904,6 @@ function bindEvents() {
     if (pad) {
       const label = pad.dataset.pad;
       state.lastInput = label;
-      const last = $("gamepad-last-input");
-      if (last) last.textContent = `Last input: ${label}`;
       pad.classList.add("is-pressed");
       window.setTimeout(() => pad.classList.remove("is-pressed"), 160);
       return;

@@ -8,20 +8,20 @@ Open `docs/mock/index.html` directly in a browser. There is no build step, serve
 
 ## Where to see the PC screen
 
-Open the mock, stay on **Client · Android**, and either tap the paired **DESKTOP-R2P** host card or open the **Session** tab. The large portrait viewport in the phone shell shows the sample Windows desktop stream (`assets/windows-desktop.svg`) full-bleed. The **Game** tab shows the same desktop stream behind the touch gamepad overlay.
+Open the mock, stay on **Android client**, and either tap the paired **DESKTOP-R2P** host card or open the **Session** tab. Connected Session and Game previews use a landscape phone frame. The sample Windows desktop stream (`assets/windows-desktop.svg`) fills the screen, and Game mode draws the touch gamepad over it.
 
 ## Immersive connected mode
 
-While the client is connected, the **Session** and **Game** views switch to an immersive portrait layout:
+While the client is connected, the **Session** and **Game** views switch to an immersive landscape layout:
 
 - the mock top bar (on narrow viewports), the client header and the bottom tabs are hidden;
-- the stream fills the portrait screen;
+- the stream fills the landscape phone frame;
 - Session keeps only a quick-menu button, a compact telemetry pill and a bottom dock with **Mouse**, **Keyboard** and **Game**;
 - the trackpad is on demand: tap **Mouse** to reveal it; left/right click live inside that sheet;
-- Game keeps only the quick-menu button, slot badge, layout button, the touch gamepad and a small last-input pill;
-- the quick menu contains Hosts, Settings, Gamepad layout, Disconnect, Open Host panel (mock) and Reset sample data.
+- Game overlays the touch controls on the stream: triggers in the top corners, left stick and D-pad on the left, face buttons and right stick on the right, and center buttons in the middle;
+- the quick menu contains Hosts, Settings, Gamepad settings, Disconnect, Open Host panel (mock) and Reset sample data.
 
-Portrait orientation is treated as locked while connected; the quick menu states this. On desktop the client shell is an explicit portrait phone frame (390 × 845 px, ~9:19.5 with bezel and notch); on narrow viewports it becomes full-screen portrait (`100dvh`).
+Connected Session and Game previews use an explicit landscape phone frame on desktop and a landscape aspect frame on narrow viewports.
 
 ## What is mocked
 
@@ -40,14 +40,14 @@ Portrait orientation is treated as locked while connected; the quick menu states
 
 ## Interactions that work
 
-- Switch between **Client · Android** and **Host · Windows** roles.
+- Switch between **Android client** and **Windows host** roles.
 - Client bottom tabs: **Hosts**, **Session**, **Game**, **Settings**.
 - Host sidebar tabs: **Session**, **Slots**, **Telemetry**, **Settings**.
 - Host discovery states via **Settings → Mock controls**: Ready, Loading, Empty, Error; the **Scan** button runs a short loading state and returns to Ready.
 - **Add by IP** form with IPv4 validation, duplicate check and success/error feedback.
 - **Pairing modal** with six-digit validation, incorrect PIN error, expired PIN demo (`000000`) and sample PIN `482913`.
 - **Session** overlay: on-demand trackpad via **Mouse** dock button (click/Enter pointer movement, left/right clicks), **Keyboard** text modal with validation, **Game** mode switch, quick menu with disconnect confirmation.
-- **Gamepad** buttons with pressed state and last-input feedback; layout preset modal.
+- **Gamepad** buttons with pressed-state feedback; layout preset modal.
 - Host **Connected clients**: toggle G/M/K permissions (mouse/keyboard enforce a single owner), mute/unmute, disconnect with confirmation; empty state when no clients remain.
 - Host **Approve connection**: approve adds Sam to clients, reject removes the request, simulate request restores the sample request.
 - Host **Slots**: assign clients to P1–P4 with a select; assigning a client clears its previous slot.

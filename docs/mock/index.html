@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="screen-orientation" content="portrait">
-  <title>r2p · interactive mock</title>
+  <meta name="screen-orientation" content="landscape">
+  <title>r2p mock</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -13,13 +13,12 @@
   <header class="topbar">
     <a class="brand" href="#main" aria-label="r2p mock home">
       <span class="brand-mark" aria-hidden="true"><span class="win-icon">&#xE7F4;</span></span>
-      <span class="brand-text">r2p <span class="brand-sub">interactive mock</span></span>
+      <span class="brand-text">r2p</span>
     </a>
     <div class="topbar-actions">
-      <span class="badge badge-neutral">Sample data</span>
       <div class="role-switch" role="tablist" aria-label="Mock role">
-        <button type="button" class="role-btn is-active" role="tab" aria-selected="true" id="role-client" data-role="client">Client · Android</button>
-        <button type="button" class="role-btn" role="tab" aria-selected="false" id="role-host" data-role="host">Host · Windows</button>
+        <button type="button" class="role-btn is-active" role="tab" aria-selected="true" id="role-client" data-role="client">Android client</button>
+        <button type="button" class="role-btn" role="tab" aria-selected="false" id="role-host" data-role="host">Windows host</button>
       </div>
     </div>
   </header>
@@ -37,7 +36,7 @@
           </div>
           <div class="client-identity">
             <span class="status-dot" aria-hidden="true"></span>
-            <span id="client-identity-label">John · Pixel 9</span>
+            <span id="client-identity-label">John (Pixel 9)</span>
           </div>
         </div>
 
@@ -111,14 +110,14 @@
             </div>
             <div class="panel inset">
               <h3>Mock controls</h3>
-              <p class="helper">These controls only change the local sample state in this mock.</p>
+              
               <div class="field">
                 <label for="hosts-state-select">Host discovery state</label>
                 <select id="hosts-state-select" class="select">
-                  <option value="ready">Ready · 2 sample hosts</option>
-                  <option value="loading">Loading · scanning network</option>
-                  <option value="empty">Empty · no hosts found</option>
-                  <option value="error">Error · network scan failed</option>
+                  <option value="ready">Ready (2 hosts)</option>
+                  <option value="loading">Scanning</option>
+                  <option value="empty">No hosts</option>
+                  <option value="error">Scan failed</option>
                 </select>
               </div>
               <div class="inline-actions">
@@ -127,7 +126,7 @@
             </div>
             <div class="alert alert-info" role="note">
               <span class="win-icon" aria-hidden="true">&#xE72E;</span>
-              <span>Dark-only Norte design system · Android 17 requires the local network permission at runtime.</span>
+              <span>Android 17 requires local network permission.</span>
             </div>
           </section>
         </div>
@@ -154,7 +153,7 @@
       <div class="host-window">
         <div class="window-bar">
           <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-          <span class="window-title">r2p host · DESKTOP-R2P · Windows 11</span>
+          <span class="window-title">r2p host, DESKTOP-R2P, Windows 11</span>
           <span class="badge badge-success" id="host-inputs-badge">Inputs active</span>
         </div>
         <div class="host-shell">
@@ -178,7 +177,7 @@
               </button>
             </nav>
             <div class="host-sidebar-footer">
-              <span class="nav-status"><span class="status-dot" aria-hidden="true"></span>Online · LAN</span>
+              <span class="nav-status"><span class="status-dot" aria-hidden="true"></span>Online</span>
               <button type="button" class="btn btn-secondary small" id="pause-inputs">
                 <span class="win-icon" aria-hidden="true">&#xE769;</span><span id="pause-inputs-label">Pause inputs</span>
               </button>
@@ -190,7 +189,7 @@
               <div>
                 <p class="eyebrow">Host active</p>
                 <h1>DESKTOP-R2P</h1>
-                <p class="helper">Windows 11 · 192.168.1.8 · Paired</p>
+                <p class="helper">Windows 11, 192.168.1.8, paired</p>
               </div>
               <div class="inline-actions">
                 <button type="button" class="btn btn-primary" id="start-game-mode">
@@ -229,7 +228,7 @@
               <section class="panel inset">
                 <div class="panel-head">
                   <h2 id="host-slots-title">Gamepad slots</h2>
-                  <span class="badge badge-neutral">XInput · 4 slots</span>
+                  <span class="badge badge-neutral">XInput, 4 slots</span>
                 </div>
                 <p class="helper">Host physical controllers take the first slots; clients fill the next slots in connection order.</p>
                 <div id="host-slots-grid" class="slot-grid"></div>
@@ -256,14 +255,14 @@
               <div class="host-grid-2">
                 <section class="panel inset">
                   <h2 id="host-settings-title">Mock controls</h2>
-                  <p class="helper">These controls only change the local sample state in this mock.</p>
+                  
                   <div class="field">
                     <label for="host-discovery-select">Client host discovery state</label>
                     <select id="host-discovery-select" class="select">
-                      <option value="ready">Ready · 2 sample hosts</option>
-                      <option value="loading">Loading · scanning network</option>
-                      <option value="empty">Empty · no hosts found</option>
-                      <option value="error">Error · network scan failed</option>
+                      <option value="ready">Ready (2 hosts)</option>
+                      <option value="loading">Scanning</option>
+                      <option value="empty">No hosts</option>
+                      <option value="error">Scan failed</option>
                     </select>
                   </div>
                   <div class="inline-actions">
@@ -276,7 +275,7 @@
                     <span class="win-icon" aria-hidden="true">&#xE72E;</span>
                     <span><strong>HIDMaestro on demand.</strong> Entering game mode starts the elevated helper via UAC; it exits when game mode ends.</span>
                   </div>
-                  <p class="helper">Dark-only Norte design system. Sample data only; no network calls or real credentials.</p>
+                  
                 </section>
               </div>
             </section>
@@ -327,7 +326,7 @@
         <span class="pin-label">Pairing PIN</span>
         <strong class="pin-display" aria-hidden="true">482 913</strong>
       </div>
-      <p class="helper">Sample PIN: <code>482913</code>. Use <code>000000</code> to preview an expired PIN.</p>
+      <p class="helper">Sample PIN <code>482913</code>.</p>
       <div class="field">
         <label for="pair-pin-input">Six-digit PIN from the host</label>
         <input id="pair-pin-input" class="input" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" aria-describedby="pair-pin-error">
@@ -368,7 +367,7 @@
           <span class="win-icon" aria-hidden="true">&#xE711;</span>
         </button>
       </div>
-      <p class="helper">This sends a fake text event in the mock; nothing leaves the browser.</p>
+      
       <div class="field">
         <label for="keyboard-text-input">Text</label>
         <input id="keyboard-text-input" class="input" type="text" placeholder="Type a message" autocomplete="off" aria-describedby="keyboard-text-error">
@@ -392,13 +391,13 @@
           <span class="win-icon" aria-hidden="true">&#xE711;</span>
         </button>
       </div>
-      <p class="helper">Choose a sample touch layout preset for this device.</p>
+      
       <div class="field">
         <label for="layout-select">Touch layout</label>
         <select id="layout-select" class="select">
-          <option value="Default">Default · sticks + ABXY</option>
-          <option value="FPS">FPS · sticks + face buttons</option>
-          <option value="Racing">Racing · triggers + steering</option>
+          <option value="Default">Default</option>
+          <option value="FPS">FPS</option>
+          <option value="Racing">Racing</option>
         </select>
       </div>
       <div class="modal-actions">
@@ -419,7 +418,7 @@
       </button>
     </div>
     <div class="quick-menu-body">
-      <p class="helper">Portrait orientation is locked while connected. The stream stays full-screen; only the controls you need are shown.</p>
+      
       <div class="quick-menu-list">
         <button type="button" class="btn btn-secondary" id="quick-hosts">
           <span class="win-icon" aria-hidden="true">&#xE7F4;</span>Hosts

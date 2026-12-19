@@ -6,13 +6,13 @@ const NORTE = {
   risk:
     "May feel too quiet in game mode; gamepad overlays need a little more energy to compete with the stream.",
   palette:
-    "Base #0F1115 · Surface #171A1F · Text #F3F5F8 · Accent #479EF5 · Danger #F26E6E",
+    "Base #0F1115, Surface #171A1F, Text #F3F5F8, Accent #479EF5, Danger #F26E6E",
   typography:
-    "Segoe UI Variable / Segoe UI / system-ui · 12/14/16/20/28/40 · 400/600/700 · mono for metrics",
+    "Segoe UI Variable / Segoe UI / system-ui, 12/14/16/20/28/40, 400/600/700, mono for metrics",
   shape:
-    "Radii 4/6/10 · 1px border · subtle shadows · blue focus ring",
+    "Radii 4/6/10, 1px border, subtle shadows, blue focus ring",
   motion:
-    "120–160 ms · cubic-bezier(.2,0,0,1) · short, restrained transitions",
+    "120–160 ms, cubic-bezier(.2,0,0,1), short, restrained transitions",
   tokens: [
     ["--color-bg", "#0F1115", "Page background"],
     ["--color-surface", "#171A1F", "Cards and panels"],
