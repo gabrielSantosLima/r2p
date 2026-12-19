@@ -14,6 +14,11 @@ build/
 node_modules/
 target/
 .venv/
+.gradle/
+.kotlin/
+local.properties
+.idea/
+*.iml
 __pycache__/
 .DS_Store
 Thumbs.db

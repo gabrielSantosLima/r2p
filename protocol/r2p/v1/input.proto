@@ -1,0 +1,62 @@
+syntax = "proto3";
+
+package r2p.v1;
+
+option java_package = "com.gabrielsantoslima.r2p.protocol.v1";
+option java_multiple_files = true;
+option java_outer_classname = "InputProto";
+
+message MouseMove {
+  float delta_x = 1;
+  float delta_y = 2;
+}
+
+message MouseButton {
+  enum Button {
+    BUTTON_UNSPECIFIED = 0;
+    BUTTON_LEFT = 1;
+    BUTTON_RIGHT = 2;
+    BUTTON_MIDDLE = 3;
+  }
+
+  Button button = 1;
+  bool pressed = 2;
+}
+
+message MouseWheel {
+  float delta_x = 1;
+  float delta_y = 2;
+}
+
+message KeyEvent {
+  string code = 1;
+  bool pressed = 2;
+  repeated string modifiers = 3;
+}
+
+message TextInput {
+  string text = 1;
+}
+
+message GamepadState {
+  uint32 slot = 1;
+  repeated float axes = 2;
+  uint32 buttons = 3;
+  uint32 dpad = 4;
+  float left_trigger = 5;
+  float right_trigger = 6;
+}
+
+// Envelope for one ordered input event sent from client to host.
+message InputMessage {
+  uint64 sequence = 1;
+
+  oneof payload {
+    MouseMove mouse_move = 10;
+    MouseButton mouse_button = 11;
+    MouseWheel mouse_wheel = 12;
+    KeyEvent key = 13;
+    TextInput text = 14;
+    GamepadState gamepad = 15;
+  }
+}

@@ -1,0 +1,64 @@
+syntax = "proto3";
+
+package r2p.v1;
+
+import "r2p/v1/common.proto";
+
+option java_package = "com.gabrielsantoslima.r2p.protocol.v1";
+option java_multiple_files = true;
+option java_outer_classname = "SessionProto";
+
+// Handshake sent by a client when opening a session.
+message ClientHello {
+  DeviceInfo device = 1;
+  Capabilities capabilities = 2;
+  bytes client_nonce = 3;
+}
+
+// Handshake reply sent by the host.
+message HostHello {
+  string host_id = 1;
+  DeviceInfo device = 2;
+  Capabilities capabilities = 3;
+  bytes host_nonce = 4;
+  uint32 heartbeat_interval_ms = 5;
+}
+
+// Input permissions granted to a client by the host.
+message ClientPermissions {
+  bool mouse = 1;
+  bool keyboard = 2;
+  bool gamepad = 3;
+  uint32 gamepad_slot = 4;
+}
+
+// Host-visible summary of a connected client.
+message ClientSummary {
+  string client_id = 1;
+  DeviceInfo device = 2;
+  ClientPermissions permissions = 3;
+  InputMode input_mode = 4;
+  bool muted = 5;
+}
+
+// Session state sent to a client and displayed on the host.
+message SessionState {
+  string session_id = 1;
+  ClientPermissions permissions = 2;
+  repeated ClientSummary clients = 3;
+  bool inputs_paused = 4;
+}
+
+message Heartbeat {
+  uint64 sequence = 1;
+  uint64 client_time_ms = 2;
+}
+
+message HeartbeatAck {
+  uint64 sequence = 1;
+  uint64 host_time_ms = 2;
+}
+
+message DisconnectNotice {
+  string reason = 1;
+}

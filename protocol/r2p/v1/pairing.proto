@@ -1,0 +1,36 @@
+syntax = "proto3";
+
+package r2p.v1;
+
+import "r2p/v1/common.proto";
+
+option java_package = "com.gabrielsantoslima.r2p.protocol.v1";
+option java_multiple_files = true;
+option java_outer_classname = "PairingProto";
+
+// First message sent by a client that wants to pair with a host.
+message PairingRequest {
+  DeviceInfo device = 1;
+  bytes public_key = 2;
+}
+
+// Sent by the host when a pairing request is waiting for approval.
+message PairingPending {
+  string pairing_id = 1;
+  string pin = 2;
+  uint32 expires_in_seconds = 3;
+}
+
+// Sent by the client after the user enters the PIN shown on the host.
+message PairingConfirm {
+  string pairing_id = 1;
+  string pin = 2;
+}
+
+// Final outcome of a pairing attempt.
+message PairingResult {
+  string pairing_id = 1;
+  bool approved = 2;
+  string reason = 3;
+  bytes host_public_key = 4;
+}

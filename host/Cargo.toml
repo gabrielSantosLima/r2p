@@ -1,0 +1,36 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/r2p-core",
+    "crates/r2p-protocol",
+    "crates/r2p-input-windows",
+    "crates/r2p-media-windows",
+    "crates/r2p-host",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+authors = ["gabrielSantosLima"]
+
+[workspace.dependencies]
+directories = "6.0.0"
+eframe = "0.38.0"
+egui = "0.38.0"
+prost = "0.14.6"
+prost-build = "0.14.6"
+protoc-bin-vendored = "3.3.0"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tempfile = "3.27.0"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-appender = "0.2.6"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+tray-icon = "0.28.0"
+
+r2p-core = { path = "crates/r2p-core" }
+r2p-input-windows = { path = "crates/r2p-input-windows" }
+r2p-media-windows = { path = "crates/r2p-media-windows" }
+r2p-protocol = { path = "crates/r2p-protocol" }

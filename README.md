@@ -19,6 +19,11 @@ an Android client written in Kotlin. It is designed to let a phone discover a PC
 on the same network, pair with it, stream the primary display and system audio,
 and control the desktop or act as a virtual gamepad.
 
+> **Status:** foundation milestone (M1). The Rust host shell and Android client
+> shell build and run with the shared Protobuf v1 code generation and Norte
+> theme. Product features are not implemented yet; see
+> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the planned MVP scope.
+
 ## Features
 
 The MVP scope is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md);
@@ -43,27 +48,52 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and the accepted
 
 ## Requirements
 
-There is no application build yet. To explore the current repository:
+- **Host (Windows):** Rust with the MSVC toolchain (`x86_64-pc-windows-msvc`).
+- **Android client:** JDK 17 or newer (for example the Android Studio JBR),
+  Android SDK Platform 37, and Android build-tools. The Gradle wrapper (9.8.1)
+  is included in `client/`.
+- **Device:** an Android device or emulator with USB debugging for `adb install`.
+- **Docs and mock:** a modern web browser to open the interactive mock and the
+  Norte design preview.
 
-- Git to clone the repository.
-- A modern web browser to open the interactive mock and the Norte design preview.
-
-The planned product targets a Windows host written in Rust and an Android client
-written in Kotlin. Those toolchains are not configured in this repository yet.
+Set `JAVA_HOME` to a JDK 17 or newer and `ANDROID_HOME` to the Android SDK
+path, or create `client/local.properties` with `sdk.dir=...` (the file is
+git-ignored).
 
 ## Getting started
 
-Clone the repository and open the interactive mock:
+### Host
 
 ```bash
-git clone https://github.com/gabrielSantosLima/r2p.git
-cd r2p
+cd host
+cargo run -p r2p-host
 ```
 
-Then open [`docs/mock/index.html`](docs/mock/index.html) directly in a modern
-browser. The mock has no build step, server, CDN, or network requests.
+The host opens the M1 window and adds a tray icon. Closing the window minimizes
+it to the tray by default; change this under **Settings**. Configuration is
+stored in `%APPDATA%\r2p\host.json` and logs in
+`%LOCALAPPDATA%\r2p\logs\host.log`.
 
-From there, you can also read:
+### Android client
+
+```bash
+cd client
+./gradlew :app:assembleDebug
+```
+
+On Windows use `gradlew.bat`. Install the debug APK on a connected device:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Open **r2p** on the device to see the M1 shell.
+
+### Docs and mock
+
+Open [`docs/mock/index.html`](docs/mock/index.html) directly in a modern browser.
+The mock has no build step, server, CDN, or network requests. From there, you can
+also read:
 
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system architecture and MVP scope.
 - [`docs/adr/`](docs/adr/) — accepted architecture decision records.
@@ -72,8 +102,17 @@ From there, you can also read:
 
 ## Usage
 
-No installable application is available yet. The interactive mock is the current
-reference for the planned flow:
+The product features are not implemented yet. The current builds provide the
+foundation shells:
+
+- **Host:** a window with tray icon, placeholder navigation (Session, Connected,
+  Slots, Telemetry) and a **Settings** screen that persists the display name,
+  listen port and "Minimize to tray when closing the window" option.
+- **Android client:** a bottom navigation shell (Hosts, Session, Game, Settings)
+  with placeholder screens and a **Settings** screen that persists the device
+  display name and selected tab.
+
+The interactive mock is the design reference for the planned flow:
 
 1. Open [`docs/mock/index.html`](docs/mock/index.html) in a browser.
 2. Switch between **Client · Android** and **Host · Windows** to explore both
@@ -88,17 +127,37 @@ interactions, sample data, and known limitations.
 
 ## Development
 
-No application code, build system, or automated checks are configured yet. The
-repository currently contains documentation, the design system, the interactive
-mock, and release automation.
+### Checks
 
-The planned repository layout is documented in
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md):
+Run the host checks from the repository root:
+
+```bash
+cargo check --manifest-path host/Cargo.toml --workspace
+cargo test --manifest-path host/Cargo.toml --workspace
+```
+
+Run the Android checks from the repository root:
+
+```bash
+cd client
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+Protobuf code generation is integrated into both builds:
+
+- **Host:** `host/crates/r2p-protocol/build.rs` compiles the schemas in
+  [`protocol/r2p/v1/`](protocol/r2p/v1/) with `prost-build` and a vendored `protoc`.
+- **Client:** the `:app` Gradle build runs `protoc` to generate Java lite classes
+  from the same schemas.
+
+Generated code is not committed; see [`protocol/README.md`](protocol/README.md).
+
+### Repository layout
 
 ```text
-protocol/   shared Protobuf schemas and protocol documentation
-host/       Rust workspace and Windows adapters
-client/     Android application
+protocol/   shared Protobuf v1 schemas
+host/       Rust workspace: r2p-core, r2p-protocol, r2p-host, r2p-input-windows, r2p-media-windows
+client/     Android client (Kotlin, Jetpack Compose, MVVM, Coroutines/Flow)
 docs/       architecture, ADRs, design system, and mock
 ```
 

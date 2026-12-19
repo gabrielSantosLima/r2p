@@ -10,7 +10,9 @@ A desktop project. It ships as an installer or archive.
 
 | Purpose | Command |
 | --- | --- |
-| Check | Not configured yet |
+| Check | `cargo check --manifest-path host/Cargo.toml --workspace` |
+| Check | `cargo test --manifest-path host/Cargo.toml --workspace` |
+| Check | `cd client && ./gradlew.bat :app:testDebugUnitTest :app:assembleDebug` |
 | Release | `gh workflow run release.yml -f bump=minor -f summary="..."` |
 
 ## Language rules
@@ -69,8 +71,11 @@ A desktop project. It ships as an installer or archive.
 ## CI and build
 
 - Recorded CI depth: `release-only`.
-- No checks are configured yet. CI fails on purpose until the check commands are
-  added to `.harness.json` and `.github/workflows/ci.yml`.
+- Checks, in order:
+
+- `cargo check --manifest-path host/Cargo.toml --workspace`
+- `cargo test --manifest-path host/Cargo.toml --workspace`
+- `cd client && ./gradlew.bat :app:testDebugUnitTest :app:assembleDebug`
 - Run the declared checks before declaring any task done.
 - This project uses `release-only`: quality gates are not enforced before
   tagging. Treat that as a known gap.

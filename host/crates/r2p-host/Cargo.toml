@@ -1,0 +1,20 @@
+[package]
+name = "r2p-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "r2p-host"
+path = "src/main.rs"
+
+[dependencies]
+eframe.workspace = true
+egui.workspace = true
+r2p-core.workspace = true
+r2p-input-windows.workspace = true
+r2p-media-windows.workspace = true
+r2p-protocol.workspace = true
+tracing.workspace = true
+tray-icon.workspace = true

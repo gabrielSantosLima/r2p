@@ -6,7 +6,7 @@ Norte is the official design system for r2p: a local-network remote control prod
 - **Scope:** Android client (Jetpack Compose) and Windows host (Rust + egui/eframe).
 - **Theme:** dark only. Light surfaces are intentionally out of scope for this version.
 - **Language:** all product copy, documentation and preview content are in English.
-- **Status:** initial system, selected from the three applied directions (V1 Norte). No application code exists yet; code snippets below are reference implementations for the upcoming phases.
+- **Status:** initial system, selected from the three applied directions (V1 Norte). The M1 foundation shells apply these tokens on the host and client; code snippets below are reference implementations for the upcoming phases.
 
 ## Principles
 

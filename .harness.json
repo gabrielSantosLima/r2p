@@ -17,10 +17,14 @@
     "defaultBranch": "main"
   },
   "quality": {
-    "checks": [],
+    "checks": [
+      "cargo check --manifest-path host/Cargo.toml --workspace",
+      "cargo test --manifest-path host/Cargo.toml --workspace",
+      "cd client && ./gradlew.bat :app:testDebugUnitTest :app:assembleDebug"
+    ],
     "ciDepth": "release-only",
     "os": [
-      "ubuntu-latest"
+      "windows-latest"
     ]
   },
   "version": {

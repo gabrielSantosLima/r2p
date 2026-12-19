@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package r2p.v1;
+
+option java_package = "com.gabrielsantoslima.r2p.protocol.v1";
+option java_multiple_files = true;
+option java_outer_classname = "CommonProto";
+
+// Version of the r2p protocol carried in handshakes.
+message ProtocolVersion {
+  uint32 major = 1;
+  uint32 minor = 2;
+  uint32 patch = 3;
+}
+
+// Stable information about a host or client device.
+message DeviceInfo {
+  string device_id = 1;
+  string display_name = 2;
+  string platform = 3;
+  string app_version = 4;
+  ProtocolVersion protocol_version = 5;
+}
+
+// Features supported by an endpoint during a session.
+message Capabilities {
+  bool screen_stream = 1;
+  bool audio_stream = 2;
+  bool gamepad = 3;
+  uint32 max_gamepad_slots = 4;
+  repeated string video_codecs = 5;
+  repeated string audio_codecs = 6;
+}
+
+enum InputMode {
+  INPUT_MODE_UNSPECIFIED = 0;
+  INPUT_MODE_DESKTOP = 1;
+  INPUT_MODE_GAMEPAD = 2;
+}
+
+// Structured error payload shared by protocol messages.
+message Error {
+  string code = 1;
+  string message = 2;
+}
