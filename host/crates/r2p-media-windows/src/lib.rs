@@ -1,22 +1,17 @@
-//! Windows capture, encoding and streaming adapters.
-//!
-//! M1 keeps the backend boundary as a compiling placeholder. Native Windows
-//! Graphics Capture, WASAPI loopback and H.264/Opus streaming arrive in M3.
+//! Windows media capture and encoding: WGC/DXGI-style desktop capture through
+//! `windows-capture`, WASAPI loopback audio, and FFmpeg H.264 + Opus encoding.
 
-/// Identifier for the placeholder backend.
-pub const BACKEND: &str = "windows-media-placeholder";
+pub mod annexb;
+pub mod audio;
+pub mod video;
+
+/// Identifier for the Windows media backend.
+pub const BACKEND: &str = "windows-wgc-wasapi-ffmpeg";
 
 /// Returns whether this build targets Windows.
 pub const fn is_windows() -> bool {
     cfg!(windows)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backend_is_named() {
-        assert!(!BACKEND.is_empty());
-    }
-}
+pub use audio::{AudioPacket, AudioPipeline};
+pub use video::{CaptureBackend, VideoConfig, VideoFramePacket, VideoPipeline};

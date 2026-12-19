@@ -19,16 +19,17 @@ an Android client written in Kotlin. It is designed to let a phone discover a PC
 on the same network, pair with it, stream the primary display and system audio,
 and control the desktop or act as a virtual gamepad.
 
-> **Status:** foundation milestone (M2). Local-network discovery, PIN pairing,
-> trusted-device reconnects, encrypted multi-client sessions and host-side
-> permission controls are implemented. Desktop control and streaming arrive in
-> M3; gamepad mode in M4. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for
-> the planned MVP scope.
+> **Status:** desktop control and streaming milestone (M3). Local-network
+> discovery, PIN pairing, trusted-device reconnects, encrypted multi-client
+> sessions, host-side permission controls, Windows desktop input injection,
+> screen and system-audio streaming, and the Android immersive session UI are
+> implemented. Gamepad mode arrives in M4. See
+> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the planned MVP scope.
 
 ## Features
 
 The MVP scope is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-Implemented in the M2 foundation:
+Implemented through M3:
 
 - **Local-network discovery** — mDNS/DNS-SD host advertisement and Android
   discovery, with manual IP/port fallback.
@@ -41,15 +42,24 @@ Implemented in the M2 foundation:
 - **Permissions and input safety** — per-client mouse, keyboard and gamepad
   permissions with a single mouse/keyboard owner, mute, kick, trust revocation,
   global input pause and release of held inputs on disconnect or revocation.
+- **Desktop control** — Windows `SendInput` injection for mouse movement,
+  buttons and wheel, keyboard keys and text, modifiers, shortcuts and
+  media/system keys, gated by host permissions and pause/mute.
+- **Screen and audio streaming** — primary display capture (Windows Graphics
+  Capture with FFmpeg `gdigrab` fallback), H.264 encoding (`h264_nvenc`
+  preferred, then `h264_mf` and `libx264`) and WASAPI loopback system audio
+  encoded as Opus.
+- **Encrypted media channel** — AES-256-GCM over UDP with per-fragment
+  authentication, an OpusHead config packet, and client feedback over the
+  control channel for adaptive bitrate and keyframe requests.
+- **Android immersive session** — MediaCodec video on a SurfaceView and
+  low-latency AudioTrack playback, a telemetry pill, trackpad, keyboard panel
+  with shortcuts and media keys, input dock and session quick menu.
 - **Host tray behavior** — closing the window minimizes it to the tray by
   default; configurable under **Settings**.
 
 Planned for later milestones (not implemented yet):
 
-- **Desktop control** — trackpad and mouse input, keyboard and text input,
-  modifiers, shortcuts, and media/system keys (M3).
-- **Screen and audio streaming** — primary display capture with H.264 video and
-  Opus system audio (M3).
 - **Game mode** — per-client XInput virtual gamepad with touch layouts, a layout
   editor, per-game profiles, sensitivity/deadzone settings, and rumble (M4).
 
@@ -58,7 +68,9 @@ See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the accepted
 
 ## Requirements
 
-- **Host (Windows):** Rust with the MSVC toolchain (`x86_64-pc-windows-msvc`).
+- **Host (Windows):** Rust with the MSVC toolchain (`x86_64-pc-windows-msvc`) and
+  `ffmpeg` in `PATH` with a usable H.264 encoder (`h264_nvenc` preferred, then
+  `h264_mf`, then `libx264`).
 - **Android client:** JDK 17 or newer (for example the Android Studio JBR),
   Android SDK Platform 37, and Android build-tools. The Gradle wrapper (9.8.1)
   is included in `client/`.
@@ -86,7 +98,8 @@ in `%APPDATA%\r2p\host.json`, host identity and trusted devices in
 `%APPDATA%\r2p\`, and logs in `%LOCALAPPDATA%\r2p\logs\host.log`.
 
 Allow **r2p Host** through Windows Firewall on private networks so devices can
-reach port `47820` and discover the host via mDNS (`_r2p._tcp.local.`).
+reach port `47820`, discover the host via mDNS (`_r2p._tcp.local.`) and receive
+encrypted UDP media.
 
 ### Android client
 
@@ -119,24 +132,31 @@ also read:
 
 ## Usage
 
-The M2 foundation provides:
+The M3 build provides:
 
-- **Host:** **Session** shows listening status and a global **Pause all remote
-  inputs** control. **Connected** shows pending pairing requests with the
-  six-digit PIN, connected clients with G/M/K permission toggles, mute and kick
-  actions, and the trusted-device list with revoke. **Settings** persists the
+- **Host:** **Session** shows listening status, a global **Pause all remote
+  inputs** control and a **Media streaming** card with video/audio settings,
+  UDP endpoints, bitrate, client feedback and sent frame/packet counts.
+  **Connected** shows pending pairing requests with the six-digit PIN, connected
+  clients with G/M/K permission toggles, mute and kick actions, held-input
+  count, and the trusted-device list with revoke. **Settings** persists the
   display name, listen port and minimize-to-tray option. **Slots** and
-  **Telemetry** remain placeholders for M4 and M3.
+  **Telemetry** remain placeholders for M4.
 - **Android client:** **Hosts** scans mDNS/DNS-SD hosts, connects by IP/port,
   pairs with the host PIN and stores trusted hosts. **Session** shows connection
   state, latency, permissions, pause/mute notices and the connected-client list,
-  and reconnects automatically after connection loss or a kick. **Settings**
-  persists the display name and lists trusted hosts. **Game** remains a
-  placeholder for M4.
+  and reconnects automatically after connection loss or a kick. When streaming
+  starts, the session switches to an immersive portrait view with the live
+  screen, system audio, telemetry pill and a dock for **Mouse**, **Keyboard**
+  and **Game**. **Mouse** opens a trackpad with drag, tap, two-finger scroll,
+  **Left**, **Right** and **Hold**; **Keyboard** opens text entry, modifiers,
+  keys, shortcuts and media/system keys. The quick menu shows session telemetry
+  and **Disconnect**. **Settings** persists the display name and lists trusted
+  hosts. **Game** remains a placeholder for M4.
 
-Desktop control, streaming and gamepad input are not implemented yet; the
-interactive mock in [`docs/mock/`](docs/mock/) remains the design reference for
-the planned product flow.
+Gamepad input is not implemented yet; the interactive mock in
+[`docs/mock/`](docs/mock/) remains the design reference for the planned product
+flow.
 
 The interactive mock is the design reference for the planned flow:
 

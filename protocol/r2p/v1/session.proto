@@ -67,6 +67,7 @@ message Heartbeat {
 message HeartbeatAck {
   uint64 sequence = 1;
   uint64 host_time_ms = 2;
+  uint64 host_recv_time_ms = 3;
 }
 
 message DisconnectNotice {

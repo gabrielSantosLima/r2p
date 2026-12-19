@@ -6,3 +6,6 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+r2p-core.workspace = true
+thiserror.workspace = true
+windows-sys.workspace = true

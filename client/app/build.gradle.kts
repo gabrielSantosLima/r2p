@@ -42,6 +42,7 @@ abstract class GenerateProtoTask @Inject constructor(
             "r2p/v1/pairing.proto",
             "r2p/v1/session.proto",
             "r2p/v1/input.proto",
+            "r2p/v1/media.proto",
             "r2p/v1/control.proto",
         ).map { File(root, it) }
 

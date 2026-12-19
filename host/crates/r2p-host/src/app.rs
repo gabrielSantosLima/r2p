@@ -65,7 +65,9 @@ impl HostTab {
 
     fn description(self) -> &'static str {
         match self {
-            Self::Session => "Host status, listening endpoint and global input pause.",
+            Self::Session => {
+                "Host status, listening endpoint, media stream and global input pause."
+            }
             Self::Connected => {
                 "Approve pairing requests, manage clients, permissions and trusted devices."
             }
@@ -366,6 +368,75 @@ impl HostApp {
                     );
                 }
             });
+        });
+
+        ui.add_space(16.0);
+
+        if let Some(error) = &snapshot.media_error {
+            Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(0xF2, 0x6E, 0x6E, 24))
+                .stroke(Stroke::new(1.0, norte::DANGER))
+                .corner_radius(8)
+                .inner_margin(14)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("Media pipeline error: {error}"))
+                            .size(13.0)
+                            .color(norte::DANGER),
+                    );
+                });
+            ui.add_space(12.0);
+        }
+
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                let (color, label) = if snapshot.media_active {
+                    (norte::SUCCESS, "Media streaming")
+                } else {
+                    (norte::TEXT_MUTED, "Media idle")
+                };
+                ui.painter().circle_filled(dot_rect.center(), 5.0, color);
+                ui.label(RichText::new(label).size(18.0).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    badge(ui, "M3", norte::ACCENT);
+                });
+            });
+            ui.add_space(10.0);
+            info_row(ui, "Video", "1920×1080 @ 60 fps · H.264");
+            info_row(ui, "Audio", "Opus 48 kHz stereo · WASAPI loopback");
+            info_row(ui, "UDP endpoints", &snapshot.media_endpoints.to_string());
+            info_row(
+                ui,
+                "Video bitrate",
+                &format_bitrate(snapshot.media_bitrate_bps),
+            );
+            info_row(
+                ui,
+                "Client feedback",
+                &format!(
+                    "{} fps · {}% loss · {} ms RTT",
+                    snapshot.media_decoded_fps,
+                    snapshot.media_loss_permille as f32 / 10.0,
+                    snapshot.media_rtt_ms
+                ),
+            );
+            info_row(
+                ui,
+                "Sent",
+                &format!(
+                    "{} frames · {} packets",
+                    snapshot.media_frames_sent, snapshot.media_packets_sent
+                ),
+            );
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(
+                    "The stream starts when a connected client requests media over the authenticated session. Video and audio travel over encrypted UDP.",
+                )
+                .size(12.0)
+                .color(norte::TEXT_MUTED),
+            );
         });
 
         ui.add_space(16.0);
@@ -1021,4 +1092,8 @@ fn format_duration(seconds: u64) -> String {
     } else {
         format!("{}h {:02}m", seconds / 3600, (seconds % 3600) / 60)
     }
+}
+
+fn format_bitrate(bits_per_second: u32) -> String {
+    format!("{:.1} Mbps", bits_per_second as f32 / 1_000_000.0)
 }

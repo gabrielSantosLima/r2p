@@ -40,6 +40,11 @@ tracing-appender = "0.2.6"
 tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 tray-icon = "0.28.0"
 uuid = { version = "1.29.3", features = ["v4"] }
+wasapi = "0.28.0"
+windows-capture = "2.0.1"
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+aes-gcm = "0.10.3"
+opus = "0.4.0"
 
 r2p-core = { path = "crates/r2p-core" }
 r2p-input-windows = { path = "crates/r2p-input-windows" }

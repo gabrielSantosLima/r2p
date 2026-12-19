@@ -10,8 +10,10 @@ name = "r2p-host"
 path = "src/main.rs"
 
 [dependencies]
+aes-gcm.workspace = true
 eframe.workspace = true
 egui.workspace = true
+hmac.workspace = true
 mdns-sd.workspace = true
 p256.workspace = true
 prost.workspace = true

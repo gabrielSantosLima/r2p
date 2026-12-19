@@ -1,0 +1,34 @@
+syntax = "proto3";
+
+package r2p.v1;
+
+option java_package = "com.gabrielsantoslima.r2p.protocol.v1";
+option java_multiple_files = true;
+option java_outer_classname = "MediaProto";
+
+// Media parameters and UDP key sent by the host after session authentication.
+message MediaOffer {
+  // 32-byte key used to derive the AES-256-GCM video and audio keys.
+  bytes media_key = 1;
+  uint32 udp_port = 2;
+  uint32 video_width = 3;
+  uint32 video_height = 4;
+  uint32 video_fps = 5;
+  uint32 video_bitrate = 6;
+  uint32 audio_sample_rate = 7;
+  uint32 audio_channels = 8;
+}
+
+// Sent by the client once its UDP receiver is bound and the decoder is ready.
+message MediaReady {
+  uint32 udp_port = 1;
+}
+
+// Client media feedback sent over the TLS control channel.
+message MediaFeedback {
+  uint32 rtt_ms = 1;
+  uint32 packet_loss_permille = 2;
+  uint32 decoded_fps = 3;
+  uint32 target_bitrate = 4;
+  bool request_keyframe = 5;
+}

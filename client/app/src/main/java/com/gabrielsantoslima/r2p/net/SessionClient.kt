@@ -8,6 +8,7 @@ import com.gabrielsantoslima.r2p.protocol.v1.ClientHello
 import com.gabrielsantoslima.r2p.protocol.v1.ControlEnvelope
 import com.gabrielsantoslima.r2p.protocol.v1.DeviceInfo
 import com.gabrielsantoslima.r2p.protocol.v1.Heartbeat
+import com.gabrielsantoslima.r2p.protocol.v1.MediaOffer
 import com.gabrielsantoslima.r2p.protocol.v1.SessionState
 import com.gabrielsantoslima.r2p.security.Crypto
 import com.gabrielsantoslima.r2p.security.DeviceIdentity
@@ -34,20 +35,41 @@ class SessionConnection private constructor(
 ) {
     @Volatile
     private var cancelled = false
+    @Volatile
+    var clockOffsetMs: Long = 0
+        private set
+    @Volatile
+    var lastRttMs: Long = 0
+        private set
+    @Volatile
+    var clockSynced: Boolean = false
+        private set
+    private val writeLock = Any()
 
     fun cancel() {
         cancelled = true
         runCatching { connection.socket.close() }
     }
 
+    /** Thread-safe write of one control envelope. */
+    fun sendEnvelope(envelope: ControlEnvelope): Boolean = synchronized(writeLock) {
+        try {
+            Framing.write(connection.output, envelope)
+            true
+        } catch (_: IOException) {
+            false
+        }
+    }
+
     fun runLoop(
         onState: (SessionState) -> Unit,
         onLatency: (Long) -> Unit,
+        onMediaOffer: (MediaOffer) -> Unit,
     ): SessionEnd {
         val interval = heartbeatIntervalMs.coerceIn(500L, 5_000L)
         connection.socket.soTimeout = interval.toInt()
         var sequence = 0L
-        val sentAt = HashMap<Long, Long>()
+        val sentAt = HashMap<Long, Pair<Long, Long>>()
         var lastReceived = SystemClock.elapsedRealtime()
 
         try {
@@ -58,10 +80,22 @@ class SessionConnection private constructor(
                     lastReceived = SystemClock.elapsedRealtime()
                     when {
                         envelope.hasSessionState() -> onState(envelope.sessionState)
+                        envelope.hasMediaOffer() -> onMediaOffer(envelope.mediaOffer)
                         envelope.hasHeartbeatAck() -> {
-                            val sent = sentAt.remove(envelope.heartbeatAck.sequence)
+                            val ack = envelope.heartbeatAck
+                            val sent = sentAt.remove(ack.sequence)
                             if (sent != null) {
-                                onLatency((SystemClock.elapsedRealtime() - sent).coerceAtLeast(0L))
+                                val nowElapsed = SystemClock.elapsedRealtime()
+                                val nowEpochMs = System.currentTimeMillis()
+                                val rtt = (nowElapsed - sent.first).coerceAtLeast(0L)
+                                lastRttMs = rtt
+                                if (ack.hostRecvTimeMs > 0) {
+                                    val offset = ((ack.hostRecvTimeMs - sent.second) +
+                                        (ack.hostTimeMs - nowEpochMs)) / 2
+                                    clockOffsetMs = offset
+                                    clockSynced = true
+                                }
+                                onLatency(rtt)
                             }
                         }
                         envelope.hasDisconnectNotice() -> return when (envelope.disconnectNotice.reason) {
@@ -81,7 +115,7 @@ class SessionConnection private constructor(
                         return SessionEnd.Timeout
                     }
                     sequence += 1
-                    sentAt[sequence] = SystemClock.elapsedRealtime()
+                    sentAt[sequence] = SystemClock.elapsedRealtime() to System.currentTimeMillis()
                     if (sentAt.size > 8) {
                         sentAt.keys.minOrNull()?.let(sentAt::remove)
                     }
@@ -89,10 +123,12 @@ class SessionConnection private constructor(
                         .setSequence(sequence)
                         .setClientTimeMs(System.currentTimeMillis())
                         .build()
-                    Framing.write(
-                        connection.output,
-                        ControlEnvelope.newBuilder().setHeartbeat(heartbeat).build(),
-                    )
+                    if (!sendEnvelope(
+                            ControlEnvelope.newBuilder().setHeartbeat(heartbeat).build(),
+                        )
+                    ) {
+                        return if (cancelled) SessionEnd.Manual else SessionEnd.ConnectionLost
+                    }
                 }
             }
             return SessionEnd.Manual
@@ -116,9 +152,17 @@ class SessionConnection private constructor(
             )
             try {
                 val clientNonce = Crypto.randomBytes(32)
+                val capabilities = Capabilities.newBuilder()
+                    .setScreenStream(true)
+                    .setAudioStream(true)
+                    .setGamepad(false)
+                    .setMaxGamepadSlots(0)
+                    .addVideoCodecs("h264")
+                    .addAudioCodecs("opus")
+                    .build()
                 val hello = ClientHello.newBuilder()
                     .setDevice(deviceInfo)
-                    .setCapabilities(Capabilities.newBuilder().build())
+                    .setCapabilities(capabilities)
                     .setClientNonce(ByteString.copyFrom(clientNonce))
                     .build()
                 Framing.write(

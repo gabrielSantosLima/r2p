@@ -432,6 +432,24 @@ fn client_permissions(state: &proto::SessionState) -> &proto::ClientPermissions 
     state.permissions.as_ref().expect("permissions")
 }
 
+async fn read_until_media_offer(stream: &mut TlsStream<TcpStream>) -> proto::MediaOffer {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for MediaOffer"
+        );
+        let envelope = tokio::time::timeout(Duration::from_millis(500), read_frame(stream))
+            .await
+            .unwrap_or_else(|_| panic!("media offer read timeout"))
+            .expect("media offer read io")
+            .expect("media offer frame");
+        if let Some(proto::control_envelope::Message::MediaOffer(offer)) = envelope.message {
+            return offer;
+        }
+    }
+}
+
 #[tokio::test]
 async fn pairing_and_trusted_session_round_trip() {
     let server = spawn_server(500, 1_500).await;
@@ -465,6 +483,7 @@ async fn pairing_and_trusted_session_round_trip() {
     .expect("send heartbeat");
     let ack = read_until_ack(&mut stream, 1).await;
     assert_eq!(ack.sequence, 1);
+    assert!(ack.host_recv_time_ms > 0);
 
     drop(stream);
     assert!(wait_for(|| server.snapshot().clients.is_empty()).await);
@@ -720,6 +739,48 @@ async fn multi_client_permissions_inputs_reconnect_and_kick() {
     assert_eq!(server.snapshot().trusted_devices.len(), 1);
     let error = session_handshake_error(&server, "device-b", &key_b).await;
     assert_eq!(error.code, "not_paired");
+}
+
+#[tokio::test]
+async fn media_offer_and_feedback_are_exchanged() {
+    let server = spawn_server(500, 1_500).await;
+    let (key, result) = pair_client(&server, "device-media", "Media Phone", None).await;
+    assert!(result.approved);
+    let (mut stream, _state) = connect_session(&server, "device-media", &key).await;
+
+    let offer = read_until_media_offer(&mut stream).await;
+    assert_eq!(offer.media_key.len(), 32);
+    assert_eq!(offer.video_width, 1920);
+    assert_eq!(offer.video_height, 1080);
+    assert_eq!(offer.video_fps, 60);
+    assert_eq!(offer.audio_sample_rate, 48_000);
+    assert_eq!(offer.audio_channels, 2);
+    assert!(offer.udp_port > 0);
+
+    let feedback = proto::MediaFeedback {
+        rtt_ms: 12,
+        packet_loss_permille: 3,
+        decoded_fps: 58,
+        target_bitrate: 6_000_000,
+        request_keyframe: false,
+    };
+    write_frame(
+        &mut stream,
+        &wrap(proto::control_envelope::Message::MediaFeedback(feedback)),
+    )
+    .await
+    .expect("send media feedback");
+
+    assert!(
+        wait_for(|| {
+            let snapshot = server.snapshot();
+            snapshot.media_decoded_fps == 58
+                && snapshot.media_rtt_ms == 12
+                && snapshot.media_loss_permille == 3
+        })
+        .await
+    );
+    assert!(!server.snapshot().media_active);
 }
 
 #[tokio::test]

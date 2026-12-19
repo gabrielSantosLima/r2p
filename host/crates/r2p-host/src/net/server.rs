@@ -24,6 +24,7 @@ use uuid::Uuid;
 
 use super::framing::{read_frame, write_frame};
 use super::identity::{HostIdentity, load_or_create};
+use super::media::{MediaService, MediaView};
 
 pub const SERVICE_TYPE: &str = "_r2p._tcp.local.";
 pub const DEFAULT_HEARTBEAT_MS: u32 = 2_000;
@@ -103,6 +104,15 @@ pub struct ServerUiState {
     pub clients: Vec<ClientView>,
     pub trusted_devices: Vec<TrustedDeviceView>,
     pub inputs_paused: bool,
+    pub media_active: bool,
+    pub media_endpoints: usize,
+    pub media_bitrate_bps: u32,
+    pub media_decoded_fps: u32,
+    pub media_loss_permille: u32,
+    pub media_rtt_ms: u32,
+    pub media_frames_sent: u64,
+    pub media_packets_sent: u64,
+    pub media_error: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +227,7 @@ struct ServerCore {
     mdns: Option<MdnsRegistration>,
     rate_limits: HashMap<IpAddr, RateLimit>,
     listen_port: u16,
+    media: Option<MediaService>,
 }
 
 impl ServerCore {
@@ -275,6 +286,12 @@ impl ServerCore {
                 .then_with(|| a.device_id.cmp(&b.device_id))
         });
 
+        let media = self
+            .media
+            .as_ref()
+            .map(MediaService::ui_view)
+            .unwrap_or_else(MediaView::default);
+
         ServerUiState {
             listening: true,
             listen_addr: format!("0.0.0.0:{}", self.listen_port),
@@ -285,6 +302,15 @@ impl ServerCore {
             clients,
             trusted_devices,
             inputs_paused: self.registry.inputs_paused(),
+            media_active: media.active,
+            media_endpoints: media.endpoints,
+            media_bitrate_bps: media.bitrate_bps,
+            media_decoded_fps: media.decoded_fps,
+            media_loss_permille: media.loss_permille,
+            media_rtt_ms: media.rtt_ms,
+            media_frames_sent: media.frames_sent,
+            media_packets_sent: media.packets_sent,
+            media_error: media.error,
         }
     }
 
@@ -381,6 +407,9 @@ impl ServerCore {
                     )));
                     let _ = runtime.tx.send(ConnectionOut::Close);
                 }
+                if let Some(media) = self.media.as_mut() {
+                    media.remove_endpoint(&client_id);
+                }
                 if let Some((session, released)) = self.registry.remove_client(&client_id) {
                     if !released.is_empty() {
                         log_released_one(&session.client_id, &released);
@@ -414,6 +443,9 @@ impl ServerCore {
                             ),
                         )));
                         let _ = runtime.tx.send(ConnectionOut::Close);
+                    }
+                    if let Some(media) = self.media.as_mut() {
+                        media.remove_endpoint(&client_id);
                     }
                     if let Some((session, released)) = self.registry.remove_client(&client_id)
                         && !released.is_empty()
@@ -584,6 +616,14 @@ pub(crate) async fn run_server(
         None
     };
 
+    let media = match MediaService::new() {
+        Ok(media) => Some(media),
+        Err(err) => {
+            tracing::error!(event = "media_service_error", error = %err);
+            None
+        }
+    };
+
     let core = Arc::new(Mutex::new(ServerCore {
         config,
         identity,
@@ -594,6 +634,7 @@ pub(crate) async fn run_server(
         mdns,
         rate_limits: HashMap::new(),
         listen_port,
+        media,
     }));
 
     {
@@ -1081,12 +1122,12 @@ async fn handle_session(
                     protocol_version: Some(r2p_protocol::protocol_version()),
                 }),
                 capabilities: Some(proto::Capabilities {
-                    screen_stream: false,
-                    audio_stream: false,
+                    screen_stream: true,
+                    audio_stream: true,
                     gamepad: false,
                     max_gamepad_slots: 0,
-                    video_codecs: Vec::new(),
-                    audio_codecs: Vec::new(),
+                    video_codecs: vec!["h264".to_owned()],
+                    audio_codecs: vec!["opus".to_owned()],
                 }),
                 host_nonce: host_nonce.clone(),
                 heartbeat_interval_ms,
@@ -1208,6 +1249,12 @@ async fn handle_session(
         guard.trust.update_last_seen(&device_id, now);
         let _ = guard.trust.save();
         guard.broadcast_session_state();
+        if let Some(media) = guard.media.as_ref() {
+            let offer = media.media_offer();
+            let _ = tx.send(ConnectionOut::Message(wrap_message(
+                proto::control_envelope::Message::MediaOffer(offer),
+            )));
+        }
         guard.publish(&shared);
     }
     tracing::info!(event = "client_connected", client_id = %client_id, device_id = %device_id, address = %addr);
@@ -1247,17 +1294,18 @@ async fn handle_session(
             }
             Ok(Ok(Some(envelope))) => match envelope.message {
                 Some(proto::control_envelope::Message::Heartbeat(heartbeat)) => {
-                    let now = now_ms();
+                    let recv_ms = now_ms();
                     {
                         let mut guard = match core.lock() {
                             Ok(guard) => guard,
                             Err(_) => break,
                         };
-                        let _ = guard.registry.heartbeat(&client_id, now);
+                        let _ = guard.registry.heartbeat(&client_id, recv_ms);
                     }
                     let ack = proto::HeartbeatAck {
                         sequence: heartbeat.sequence,
-                        host_time_ms: now,
+                        host_time_ms: now_ms(),
+                        host_recv_time_ms: recv_ms,
                     };
                     if tx
                         .send(ConnectionOut::Message(wrap_message(
@@ -1277,6 +1325,34 @@ async fn handle_session(
                     handle_input(&mut guard, &client_id, input);
                     guard.publish(&shared);
                 }
+                Some(proto::control_envelope::Message::MediaReady(ready)) => {
+                    if let Ok(port) = u16::try_from(ready.udp_port)
+                        && port > 0
+                    {
+                        let endpoint = SocketAddr::new(addr.ip(), port);
+                        let mut guard = match core.lock() {
+                            Ok(guard) => guard,
+                            Err(_) => break,
+                        };
+                        let _ = guard.registry.heartbeat(&client_id, now_ms());
+                        if let Some(media) = guard.media.as_mut() {
+                            media.register_endpoint(client_id.clone(), endpoint);
+                        }
+                        guard.publish(&shared);
+                        tracing::info!(event = "media_ready", client_id = %client_id, endpoint = %endpoint);
+                    }
+                }
+                Some(proto::control_envelope::Message::MediaFeedback(feedback)) => {
+                    let mut guard = match core.lock() {
+                        Ok(guard) => guard,
+                        Err(_) => break,
+                    };
+                    let _ = guard.registry.heartbeat(&client_id, now_ms());
+                    if let Some(media) = guard.media.as_ref() {
+                        media.apply_feedback(feedback);
+                    }
+                    guard.publish(&shared);
+                }
                 Some(proto::control_envelope::Message::DisconnectNotice(_)) => break,
                 _ => {}
             },
@@ -1292,6 +1368,9 @@ async fn handle_session(
         Err(_) => return,
     };
     guard.clients.remove(&client_id);
+    if let Some(media) = guard.media.as_mut() {
+        media.remove_endpoint(&client_id);
+    }
     if let Some((session, released)) = guard.registry.remove_client(&client_id) {
         if !released.is_empty() {
             log_released_one(&session.client_id, &released);
@@ -1309,43 +1388,82 @@ fn handle_input(core: &mut ServerCore, client_id: &str, input: proto::InputMessa
         return;
     };
     match payload {
+        proto::input_message::Payload::MouseMove(movement) => {
+            if core.registry.allows_mouse(client_id)
+                && let Err(err) =
+                    r2p_input_windows::inject_mouse_move(movement.delta_x, movement.delta_y)
+            {
+                tracing::warn!(event = "input_inject_error", client_id = %client_id, error = %err);
+            }
+        }
         proto::input_message::Payload::MouseButton(button) => {
             let held = HeldInput::MouseButton(button.button as u8);
             if button.pressed {
                 match core.registry.record_held_input(client_id, held) {
                     Ok(true) => {
-                        tracing::debug!(event = "input_accepted", client_id = %client_id, kind = "mouse_button")
+                        if let Err(err) =
+                            r2p_input_windows::inject_mouse_button(button.button as u8, true)
+                        {
+                            tracing::warn!(event = "input_inject_error", client_id = %client_id, error = %err);
+                        }
+                        tracing::debug!(event = "input_accepted", client_id = %client_id, kind = "mouse_button");
                     }
                     Ok(false) => {
-                        tracing::debug!(event = "input_blocked", client_id = %client_id, kind = "mouse_button")
+                        tracing::debug!(event = "input_blocked", client_id = %client_id, kind = "mouse_button");
                     }
                     Err(err) => {
-                        tracing::debug!(event = "input_error", client_id = %client_id, error = %err)
+                        tracing::debug!(event = "input_error", client_id = %client_id, error = %err);
                     }
                 }
-            } else {
-                let _ = core.registry.release_held_input(client_id, &held);
+            } else if core
+                .registry
+                .release_held_input(client_id, &held)
+                .unwrap_or(false)
+            {
+                let _ = r2p_input_windows::inject_mouse_button(button.button as u8, false);
+            }
+        }
+        proto::input_message::Payload::MouseWheel(wheel) => {
+            if core.registry.allows_mouse(client_id)
+                && let Err(err) =
+                    r2p_input_windows::inject_mouse_wheel(wheel.delta_x, wheel.delta_y)
+            {
+                tracing::warn!(event = "input_inject_error", client_id = %client_id, error = %err);
             }
         }
         proto::input_message::Payload::Key(key) => {
-            let held = HeldInput::Key(key.code);
+            let held = HeldInput::Key(key.code.clone());
             if key.pressed {
                 match core.registry.record_held_input(client_id, held) {
                     Ok(true) => {
-                        tracing::debug!(event = "input_accepted", client_id = %client_id, kind = "key")
+                        if let Err(err) = r2p_input_windows::inject_key(&key.code, true) {
+                            tracing::warn!(event = "input_inject_error", client_id = %client_id, error = %err);
+                        }
+                        tracing::debug!(event = "input_accepted", client_id = %client_id, kind = "key");
                     }
                     Ok(false) => {
-                        tracing::debug!(event = "input_blocked", client_id = %client_id, kind = "key")
+                        tracing::debug!(event = "input_blocked", client_id = %client_id, kind = "key");
                     }
                     Err(err) => {
-                        tracing::debug!(event = "input_error", client_id = %client_id, error = %err)
+                        tracing::debug!(event = "input_error", client_id = %client_id, error = %err);
                     }
                 }
-            } else {
-                let _ = core.registry.release_held_input(client_id, &held);
+            } else if core
+                .registry
+                .release_held_input(client_id, &held)
+                .unwrap_or(false)
+            {
+                let _ = r2p_input_windows::inject_key(&key.code, false);
             }
         }
-        _ => {}
+        proto::input_message::Payload::Text(text) => {
+            if core.registry.allows_keyboard(client_id)
+                && let Err(err) = r2p_input_windows::inject_text(&text.text)
+            {
+                tracing::warn!(event = "input_inject_error", client_id = %client_id, error = %err);
+            }
+        }
+        proto::input_message::Payload::Gamepad(_) => {}
     }
 }
 
@@ -1419,6 +1537,7 @@ fn log_released(released: &[ReleasedInputs]) {
 }
 
 fn log_released_one(client_id: &str, inputs: &[HeldInput]) {
+    r2p_input_windows::release_held_inputs(inputs);
     tracing::info!(
         event = "inputs_released",
         client_id = %client_id,

@@ -13,8 +13,11 @@ use crate::error::CoreError;
 ///
 /// Keep the returned guard alive for as long as logging should be flushed.
 pub fn init(log_dir: Option<&Path>) -> Result<Option<WorkerGuard>, CoreError> {
-    let filter = EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| EnvFilter::new("r2p_host=info,r2p_core=info,r2p_protocol=info"));
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+        EnvFilter::new(
+            "r2p_host=info,r2p_core=info,r2p_protocol=info,r2p_media_windows=info,r2p_input_windows=info",
+        )
+    });
     let stderr_layer = tracing_subscriber::fmt::layer()
         .with_target(true)
         .with_writer(std::io::stderr);

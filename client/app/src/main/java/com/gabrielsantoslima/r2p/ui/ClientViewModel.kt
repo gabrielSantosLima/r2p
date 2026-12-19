@@ -1,6 +1,7 @@
 package com.gabrielsantoslima.r2p.ui
 
 import android.app.Application
+import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gabrielsantoslima.r2p.BuildConfig
@@ -12,14 +13,25 @@ import com.gabrielsantoslima.r2p.data.TrustedHostStore
 import com.gabrielsantoslima.r2p.discovery.DiscoveredHost
 import com.gabrielsantoslima.r2p.discovery.HostDiscovery
 import com.gabrielsantoslima.r2p.net.FingerprintMismatchException
+import com.gabrielsantoslima.r2p.net.MediaClock
+import com.gabrielsantoslima.r2p.net.MediaReceiver
+import com.gabrielsantoslima.r2p.net.MediaStats
 import com.gabrielsantoslima.r2p.net.PairingSession
 import com.gabrielsantoslima.r2p.net.ProtocolException
 import com.gabrielsantoslima.r2p.net.SessionConnection
 import com.gabrielsantoslima.r2p.net.SessionEnd
+import com.gabrielsantoslima.r2p.protocol.v1.ControlEnvelope
 import com.gabrielsantoslima.r2p.protocol.v1.DeviceInfo
+import com.gabrielsantoslima.r2p.protocol.v1.InputMessage
+import com.gabrielsantoslima.r2p.protocol.v1.KeyEvent
+import com.gabrielsantoslima.r2p.protocol.v1.MediaOffer
+import com.gabrielsantoslima.r2p.protocol.v1.MouseButton
+import com.gabrielsantoslima.r2p.protocol.v1.MouseMove
+import com.gabrielsantoslima.r2p.protocol.v1.MouseWheel
 import com.gabrielsantoslima.r2p.protocol.v1.PairingPending
 import com.gabrielsantoslima.r2p.protocol.v1.ProtocolVersion
 import com.gabrielsantoslima.r2p.protocol.v1.SessionState
+import com.gabrielsantoslima.r2p.protocol.v1.TextInput
 import com.gabrielsantoslima.r2p.security.AndroidDeviceIdentity
 import com.gabrielsantoslima.r2p.security.Crypto
 import com.gabrielsantoslima.r2p.security.DeviceIdentity
@@ -27,9 +39,11 @@ import com.gabrielsantoslima.r2p.util.AppLog
 import java.io.File
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -143,6 +157,7 @@ data class ClientUiState(
     val manualHostInput: String = "",
     val pairing: PairingUiState = PairingUiState.Idle,
     val session: SessionUiState = SessionUiState.Disconnected,
+    val media: MediaStats = MediaStats(),
     val notice: String? = null,
 )
 
@@ -159,6 +174,13 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
     private var pairingJob: Job? = null
     private var sessionJob: Job? = null
     private var currentConnection: SessionConnection? = null
+    private var currentOffer: MediaOffer? = null
+    private var currentSurface: Surface? = null
+    private var mediaReceiver: MediaReceiver? = null
+    private var mediaJob: Job? = null
+    private var inputChannel: Channel<InputMessage>? = null
+    private var inputJob: Job? = null
+    private val inputSequence = AtomicLong(0)
     @Volatile
     private var shouldReconnect = false
     @Volatile
@@ -444,10 +466,19 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         }
         activeHostId = trusted.hostId
         shouldReconnect = true
+        val channel = Channel<InputMessage>(Channel.UNLIMITED)
+        inputChannel = channel
+        inputJob = viewModelScope.launch(Dispatchers.IO) {
+            for (message in channel) {
+                val connection = currentConnection ?: continue
+                connection.sendEnvelope(ControlEnvelope.newBuilder().setInput(message).build())
+            }
+        }
         _uiState.update {
             it.copy(
                 tab = ClientTab.Session,
                 pairing = PairingUiState.Idle,
+                media = MediaStats(),
                 notice = null,
             )
         }
@@ -502,9 +533,13 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
                             onLatency = { latencyMs ->
                                 updateConnectedState { it.copy(latencyMs = latencyMs) }
                             },
+                            onMediaOffer = { offer -> handleMediaOffer(offer) },
                         )
                     }
                     currentConnection = null
+                    stopMediaInternal()
+                    currentOffer = null
+                    _uiState.update { it.copy(media = MediaStats()) }
                     AppLog.info("session_ended", "host_id" to trusted.hostId, "reason" to end.name.lowercase())
 
                     if (!shouldReconnect) {
@@ -638,6 +673,151 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun attachSurface(surface: Surface) {
+        if (currentSurface === surface) return
+        stopMediaInternal()
+        currentSurface = surface
+        maybeStartMedia()
+    }
+
+    fun detachSurface() {
+        currentSurface = null
+        stopMediaInternal()
+        _uiState.update {
+            it.copy(
+                media = it.media.copy(
+                    active = false,
+                    fps = 0,
+                    bitrateKbps = 0,
+                    e2eP50Ms = null,
+                    e2eP95Ms = null,
+                    lossPermille = 0,
+                ),
+            )
+        }
+    }
+
+    private fun handleMediaOffer(offer: MediaOffer) {
+        currentOffer = offer
+        _uiState.update {
+            it.copy(
+                media = MediaStats(
+                    active = false,
+                    width = offer.videoWidth,
+                    height = offer.videoHeight,
+                ),
+            )
+        }
+        maybeStartMedia()
+    }
+
+    private fun maybeStartMedia() {
+        val offer = currentOffer ?: return
+        val surface = currentSurface ?: return
+        if (_uiState.value.session !is SessionUiState.Connected) return
+        if (mediaJob != null) return
+        val receiver = MediaReceiver(
+            offer = offer,
+            surface = surface,
+            sendEnvelope = { envelope -> currentConnection?.sendEnvelope(envelope) ?: false },
+            clock = {
+                val connection = currentConnection
+                if (connection == null) {
+                    MediaClock()
+                } else {
+                    MediaClock(
+                        rttMs = connection.lastRttMs,
+                        offsetMs = connection.clockOffsetMs,
+                        synced = connection.clockSynced,
+                    )
+                }
+            },
+            onStats = { stats -> _uiState.update { it.copy(media = stats) } },
+            onError = { message ->
+                _uiState.update { it.copy(media = it.media.copy(error = message)) }
+            },
+        )
+        mediaReceiver = receiver
+        mediaJob = viewModelScope.launch(Dispatchers.IO) { receiver.run() }
+        AppLog.info("media_receiver_starting")
+    }
+
+    private fun stopMediaInternal() {
+        mediaReceiver?.stop()
+        mediaReceiver = null
+        mediaJob?.cancel()
+        mediaJob = null
+    }
+
+    private fun nextInputSequence(): Long = inputSequence.incrementAndGet()
+
+    private fun sendInputMessage(message: InputMessage) {
+        inputChannel?.trySend(message)
+    }
+
+    fun sendMouseMove(dx: Float, dy: Float) {
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setMouseMove(MouseMove.newBuilder().setDeltaX(dx).setDeltaY(dy))
+                .build(),
+        )
+    }
+
+    fun sendMouseButton(button: Int, pressed: Boolean) {
+        val value = MouseButton.Button.forNumber(button) ?: return
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setMouseButton(
+                    MouseButton.newBuilder().setButton(value).setPressed(pressed),
+                )
+                .build(),
+        )
+    }
+
+    fun sendMouseWheel(deltaX: Float, deltaY: Float) {
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setMouseWheel(
+                    MouseWheel.newBuilder().setDeltaX(deltaX).setDeltaY(deltaY),
+                )
+                .build(),
+        )
+    }
+
+    fun sendKey(code: String, pressed: Boolean) {
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setKey(KeyEvent.newBuilder().setCode(code).setPressed(pressed))
+                .build(),
+        )
+    }
+
+    fun sendText(text: String) {
+        if (text.isEmpty()) return
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setText(TextInput.newBuilder().setText(text))
+                .build(),
+        )
+    }
+
+    fun sendShortcut(modifiers: List<String>, key: String) {
+        for (modifier in modifiers) sendKey(modifier, true)
+        sendKey(key, true)
+        sendKey(key, false)
+        for (modifier in modifiers.reversed()) sendKey(modifier, false)
+    }
+
+    fun sendMediaKey(code: String) {
+        sendKey(code, true)
+        sendKey(code, false)
+    }
+
     private fun deviceInfo(): DeviceInfo = DeviceInfo.newBuilder()
         .setDeviceId(identity.deviceId)
         .setDisplayName(_uiState.value.displayName.ifBlank { ClientConfig.DEFAULT_DISPLAY_NAME })
@@ -686,6 +866,12 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         currentConnection = null
         sessionJob?.cancel()
         sessionJob = null
+        stopMediaInternal()
+        currentOffer = null
+        inputChannel?.close()
+        inputChannel = null
+        inputJob?.cancel()
+        inputJob = null
     }
 
     private fun parseHostInput(input: String): Pair<String, Int>? {

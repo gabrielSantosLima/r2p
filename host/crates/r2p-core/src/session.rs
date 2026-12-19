@@ -46,6 +46,13 @@ impl HeldInputs {
         }
     }
 
+    pub fn contains(&self, input: &HeldInput) -> bool {
+        match input {
+            HeldInput::MouseButton(button) => self.mouse_buttons.contains(button),
+            HeldInput::Key(code) => self.keys.contains(code),
+        }
+    }
+
     pub fn remove(&mut self, input: &HeldInput) {
         match input {
             HeldInput::MouseButton(button) => {
@@ -283,6 +290,24 @@ impl SessionRegistry {
         Ok(client.held_inputs.drain_all())
     }
 
+    /// Returns whether a client may currently send mouse movement or buttons.
+    pub fn allows_mouse(&self, client_id: &str) -> bool {
+        !self.inputs_paused
+            && self
+                .clients
+                .get(client_id)
+                .is_some_and(|client| !client.muted && client.permissions.mouse)
+    }
+
+    /// Returns whether a client may currently send keyboard events or text.
+    pub fn allows_keyboard(&self, client_id: &str) -> bool {
+        !self.inputs_paused
+            && self
+                .clients
+                .get(client_id)
+                .is_some_and(|client| !client.muted && client.permissions.keyboard)
+    }
+
     /// Records a pressed input when the client is currently allowed to send it.
     pub fn record_held_input(
         &mut self,
@@ -310,18 +335,19 @@ impl SessionRegistry {
         Ok(true)
     }
 
-    /// Records a released input, removing it from the held set.
+    /// Records a released input, returning whether it was held by this client.
     pub fn release_held_input(
         &mut self,
         client_id: &str,
         input: &HeldInput,
-    ) -> Result<(), SessionError> {
+    ) -> Result<bool, SessionError> {
         let client = self
             .clients
             .get_mut(client_id)
             .ok_or_else(|| SessionError::ClientNotFound(client_id.to_owned()))?;
+        let contained = client.held_inputs.contains(input);
         client.held_inputs.remove(input);
-        Ok(())
+        Ok(contained)
     }
 }
 

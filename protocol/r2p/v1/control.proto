@@ -4,6 +4,7 @@ package r2p.v1;
 
 import "r2p/v1/common.proto";
 import "r2p/v1/input.proto";
+import "r2p/v1/media.proto";
 import "r2p/v1/pairing.proto";
 import "r2p/v1/session.proto";
 
@@ -28,5 +29,8 @@ message ControlEnvelope {
     DisconnectNotice disconnect_notice = 12;
     Error error = 13;
     InputMessage input = 14;
+    MediaOffer media_offer = 15;
+    MediaReady media_ready = 16;
+    MediaFeedback media_feedback = 17;
   }
 }
