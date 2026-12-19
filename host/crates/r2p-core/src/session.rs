@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use thiserror::Error;
 
+use crate::gamepad::MAX_GAMEPAD_SLOTS;
 use crate::trust::Permissions;
 
 /// Permission dimension toggled from the host UI.
@@ -9,6 +10,15 @@ use crate::trust::Permissions;
 pub enum PermissionKind {
     Mouse,
     Keyboard,
+    Gamepad,
+}
+
+/// Active input surface of a client. Mouse and keyboard are blocked while the
+/// client is in gamepad mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InputMode {
+    #[default]
+    Desktop,
     Gamepad,
 }
 
@@ -92,6 +102,7 @@ pub struct ClientSession {
     pub connected_at_ms: u64,
     pub last_seen_ms: u64,
     pub held_inputs: HeldInputs,
+    pub input_mode: InputMode,
 }
 
 /// Inputs released for one client as a side effect of a state change.
@@ -113,6 +124,12 @@ pub struct PermissionUpdate {
 pub enum SessionError {
     #[error("client not found: {0}")]
     ClientNotFound(String),
+    #[error("invalid gamepad slot: {0}")]
+    InvalidGamepadSlot(u8),
+    #[error("gamepad slot is reserved by a physical controller: {0}")]
+    GamepadSlotReserved(u8),
+    #[error("client has no gamepad permission: {0}")]
+    GamepadPermissionRequired(String),
 }
 
 /// In-memory multi-client session registry with permission and input-release rules.
@@ -120,6 +137,7 @@ pub enum SessionError {
 pub struct SessionRegistry {
     clients: BTreeMap<String, ClientSession>,
     inputs_paused: bool,
+    reserved_gamepad_slots: u8,
 }
 
 impl SessionRegistry {
@@ -147,15 +165,161 @@ impl SessionRegistry {
         self.clients.get(client_id)
     }
 
-    pub fn add_client(&mut self, session: ClientSession) {
+    pub fn add_client(&mut self, mut session: ClientSession) {
+        session.input_mode = InputMode::Desktop;
+        if !session.permissions.gamepad
+            || !self.slot_available(session.permissions.gamepad_slot, Some(&session.client_id))
+        {
+            session.permissions.gamepad_slot = 0;
+        }
         self.clients.insert(session.client_id.clone(), session);
+        self.auto_assign_gamepad_slots();
     }
 
     /// Removes a client and returns any inputs that must be released.
     pub fn remove_client(&mut self, client_id: &str) -> Option<(ClientSession, Vec<HeldInput>)> {
         let mut session = self.clients.remove(client_id)?;
         let released = session.held_inputs.drain_all();
+        self.auto_assign_gamepad_slots();
         Some((session, released))
+    }
+
+    fn slot_reserved(&self, slot: u8) -> bool {
+        (1..=MAX_GAMEPAD_SLOTS).contains(&slot)
+            && self.reserved_gamepad_slots & (1 << (slot - 1)) != 0
+    }
+
+    fn slot_used_by_other(&self, slot: u8, client_id: &str) -> bool {
+        self.clients
+            .iter()
+            .any(|(id, client)| id != client_id && client.permissions.gamepad_slot == slot)
+    }
+
+    fn slot_available(&self, slot: u8, client_id: Option<&str>) -> bool {
+        if !(1..=MAX_GAMEPAD_SLOTS).contains(&slot) || self.slot_reserved(slot) {
+            return false;
+        }
+        match client_id {
+            Some(client_id) => !self.slot_used_by_other(slot, client_id),
+            None => !self
+                .clients
+                .values()
+                .any(|client| client.permissions.gamepad_slot == slot),
+        }
+    }
+
+    /// Marks XInput slots occupied by physical host controllers as reserved.
+    pub fn set_reserved_gamepad_slots(&mut self, mask: u8) {
+        let mask = mask & ((1 << MAX_GAMEPAD_SLOTS) - 1);
+        self.reserved_gamepad_slots = mask;
+        for client in self.clients.values_mut() {
+            let slot = client.permissions.gamepad_slot;
+            if client.permissions.gamepad
+                && (1..=MAX_GAMEPAD_SLOTS).contains(&slot)
+                && mask & (1 << (slot - 1)) != 0
+            {
+                client.permissions.gamepad_slot = 0;
+            }
+        }
+        self.auto_assign_gamepad_slots();
+    }
+
+    pub fn reserved_gamepad_slots(&self) -> u8 {
+        self.reserved_gamepad_slots
+    }
+
+    /// Assigns free slots to waiting clients with gamepad permission.
+    /// Returns the clients whose slot changed.
+    pub fn auto_assign_gamepad_slots(&mut self) -> Vec<(String, u8)> {
+        let mut changed = Vec::new();
+        for slot in 1..=MAX_GAMEPAD_SLOTS {
+            if self.slot_reserved(slot)
+                || self
+                    .clients
+                    .values()
+                    .any(|client| client.permissions.gamepad_slot == slot)
+            {
+                continue;
+            }
+            let waiting = self
+                .clients
+                .iter()
+                .find(|(_, client)| {
+                    client.permissions.gamepad && client.permissions.gamepad_slot == 0
+                })
+                .map(|(id, _)| id.clone());
+            if let Some(client_id) = waiting
+                && let Some(client) = self.clients.get_mut(&client_id)
+            {
+                client.permissions.gamepad_slot = slot;
+                changed.push((client_id, slot));
+            }
+        }
+        changed
+    }
+
+    /// Manually reassigns a client's gamepad slot, swapping with any occupant.
+    pub fn set_gamepad_slot(&mut self, client_id: &str, slot: u8) -> Result<(), SessionError> {
+        if !(1..=MAX_GAMEPAD_SLOTS).contains(&slot) {
+            return Err(SessionError::InvalidGamepadSlot(slot));
+        }
+        if self.slot_reserved(slot) {
+            return Err(SessionError::GamepadSlotReserved(slot));
+        }
+        let Some(current) = self.clients.get(client_id) else {
+            return Err(SessionError::ClientNotFound(client_id.to_owned()));
+        };
+        if !current.permissions.gamepad {
+            return Err(SessionError::GamepadPermissionRequired(
+                client_id.to_owned(),
+            ));
+        }
+        let previous = current.permissions.gamepad_slot;
+        if previous == slot {
+            return Ok(());
+        }
+        let occupant = self
+            .clients
+            .iter()
+            .find(|(id, client)| {
+                id.as_str() != client_id && client.permissions.gamepad_slot == slot
+            })
+            .map(|(id, _)| id.clone());
+        if let Some(occupant_id) = occupant
+            && let Some(occupant) = self.clients.get_mut(&occupant_id)
+        {
+            occupant.permissions.gamepad_slot = previous;
+        }
+        if let Some(client) = self.clients.get_mut(client_id) {
+            client.permissions.gamepad_slot = slot;
+        }
+        Ok(())
+    }
+
+    /// Returns the client currently owning a gamepad slot.
+    pub fn gamepad_slot_owner(&self, slot: u8) -> Option<&ClientSession> {
+        self.clients
+            .values()
+            .find(|client| client.permissions.gamepad_slot == slot)
+    }
+
+    /// Switches the client input surface; entering gamepad mode releases mouse
+    /// and keyboard inputs held by the client.
+    pub fn set_input_mode(
+        &mut self,
+        client_id: &str,
+        mode: InputMode,
+    ) -> Result<Vec<HeldInput>, SessionError> {
+        let client = self
+            .clients
+            .get_mut(client_id)
+            .ok_or_else(|| SessionError::ClientNotFound(client_id.to_owned()))?;
+        client.input_mode = mode;
+        if mode == InputMode::Gamepad {
+            Ok(client.held_inputs.drain_all())
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     pub fn heartbeat(&mut self, client_id: &str, now_ms: u64) -> Result<(), SessionError> {
@@ -209,32 +373,45 @@ impl SessionRegistry {
             }
         }
 
-        let client = self
+        let before = self
             .clients
-            .get_mut(client_id)
-            .expect("client existence checked above");
-        let before = client.permissions;
-        match kind {
-            PermissionKind::Mouse => client.permissions.mouse = allowed,
-            PermissionKind::Keyboard => client.permissions.keyboard = allowed,
-            PermissionKind::Gamepad => {
-                client.permissions.gamepad = allowed;
-                if !allowed {
-                    client.permissions.gamepad_slot = 0;
+            .get(client_id)
+            .expect("client existence checked above")
+            .permissions;
+        {
+            let client = self
+                .clients
+                .get_mut(client_id)
+                .expect("client existence checked above");
+            match kind {
+                PermissionKind::Mouse => client.permissions.mouse = allowed,
+                PermissionKind::Keyboard => client.permissions.keyboard = allowed,
+                PermissionKind::Gamepad => {
+                    client.permissions.gamepad = allowed;
+                    if !allowed {
+                        client.permissions.gamepad_slot = 0;
+                    }
+                }
+            }
+            if !allowed && before != client.permissions {
+                let released = client.held_inputs.drain_all();
+                if !released.is_empty() {
+                    update.released.push(ReleasedInputs {
+                        client_id: client_id.to_owned(),
+                        inputs: released,
+                    });
                 }
             }
         }
-        update.changed = before != client.permissions;
-
-        if !allowed && update.changed {
-            let released = client.held_inputs.drain_all();
-            if !released.is_empty() {
-                update.released.push(ReleasedInputs {
-                    client_id: client_id.to_owned(),
-                    inputs: released,
-                });
-            }
+        if kind == PermissionKind::Gamepad {
+            self.auto_assign_gamepad_slots();
         }
+        let after = self
+            .clients
+            .get(client_id)
+            .expect("client existence checked above")
+            .permissions;
+        update.changed = before != after;
 
         Ok(update)
     }
@@ -293,19 +470,51 @@ impl SessionRegistry {
     /// Returns whether a client may currently send mouse movement or buttons.
     pub fn allows_mouse(&self, client_id: &str) -> bool {
         !self.inputs_paused
-            && self
-                .clients
-                .get(client_id)
-                .is_some_and(|client| !client.muted && client.permissions.mouse)
+            && self.clients.get(client_id).is_some_and(|client| {
+                !client.muted && client.permissions.mouse && client.input_mode == InputMode::Desktop
+            })
     }
 
     /// Returns whether a client may currently send keyboard events or text.
     pub fn allows_keyboard(&self, client_id: &str) -> bool {
         !self.inputs_paused
-            && self
-                .clients
-                .get(client_id)
-                .is_some_and(|client| !client.muted && client.permissions.keyboard)
+            && self.clients.get(client_id).is_some_and(|client| {
+                !client.muted
+                    && client.permissions.keyboard
+                    && client.input_mode == InputMode::Desktop
+            })
+    }
+
+    /// Returns whether a client may currently drive its virtual gamepad.
+    pub fn allows_gamepad(&self, client_id: &str) -> bool {
+        !self.inputs_paused
+            && self.clients.get(client_id).is_some_and(|client| {
+                !client.muted
+                    && client.permissions.gamepad
+                    && (1..=MAX_GAMEPAD_SLOTS).contains(&client.permissions.gamepad_slot)
+                    && !self.slot_reserved(client.permissions.gamepad_slot)
+            })
+    }
+
+    /// Returns the slot assigned to a client allowed to use its gamepad.
+    pub fn active_gamepad_slot(&self, client_id: &str) -> Option<u8> {
+        if !self.allows_gamepad(client_id) {
+            return None;
+        }
+        self.clients
+            .get(client_id)
+            .map(|client| client.permissions.gamepad_slot)
+    }
+
+    /// Returns the slot for an accepted gamepad input sample. Clients must be
+    /// in gamepad mode and have an active permission and slot.
+    pub fn gamepad_input_slot(&self, client_id: &str) -> Option<u8> {
+        if !self.allows_gamepad(client_id) {
+            return None;
+        }
+        self.clients.get(client_id).and_then(|client| {
+            (client.input_mode == InputMode::Gamepad).then_some(client.permissions.gamepad_slot)
+        })
     }
 
     /// Records a pressed input when the client is currently allowed to send it.
@@ -321,7 +530,7 @@ impl SessionRegistry {
             .clients
             .get_mut(client_id)
             .ok_or_else(|| SessionError::ClientNotFound(client_id.to_owned()))?;
-        if client.muted {
+        if client.muted || client.input_mode != InputMode::Desktop {
             return Ok(false);
         }
         let allowed = match &input {
@@ -367,6 +576,7 @@ mod tests {
             connected_at_ms: now_ms,
             last_seen_ms: now_ms,
             held_inputs: HeldInputs::default(),
+            input_mode: InputMode::Desktop,
         }
     }
 
@@ -548,11 +758,108 @@ mod tests {
             .set_permission("c1", PermissionKind::Gamepad, true)
             .expect("grant");
         assert!(registry.get("c1").expect("c1").permissions.gamepad);
+        assert_eq!(registry.get("c1").expect("c1").permissions.gamepad_slot, 1);
+        assert!(registry.allows_gamepad("c1"));
 
         registry
             .set_permission("c1", PermissionKind::Gamepad, false)
             .expect("revoke");
         assert!(!registry.get("c1").expect("c1").permissions.gamepad);
         assert_eq!(registry.get("c1").expect("c1").permissions.gamepad_slot, 0);
+        assert!(!registry.allows_gamepad("c1"));
+    }
+
+    #[test]
+    fn gamepad_slots_auto_assign_up_to_four_and_reassign_on_revoke() {
+        let mut registry = SessionRegistry::new();
+        for index in 1..=5 {
+            registry.add_client(session(&format!("c{index}"), &format!("d{index}"), 100));
+        }
+        for index in 1..=5 {
+            registry
+                .set_permission(&format!("c{index}"), PermissionKind::Gamepad, true)
+                .expect("grant");
+        }
+        for index in 1..=4 {
+            let slot = registry
+                .get(&format!("c{index}"))
+                .expect("client")
+                .permissions
+                .gamepad_slot;
+            assert_eq!(slot, index as u8);
+        }
+        assert_eq!(
+            registry.get("c5").expect("client").permissions.gamepad_slot,
+            0
+        );
+        assert!(!registry.allows_gamepad("c5"));
+
+        registry
+            .set_permission("c2", PermissionKind::Gamepad, false)
+            .expect("revoke");
+        assert_eq!(
+            registry.get("c5").expect("client").permissions.gamepad_slot,
+            2
+        );
+        assert!(registry.allows_gamepad("c5"));
+    }
+
+    #[test]
+    fn gamepad_slot_assignment_skips_reserved_physical_slots_and_swaps() {
+        let mut registry = SessionRegistry::new();
+        registry.set_reserved_gamepad_slots(0b0001);
+        registry.add_client(session("c1", "d1", 100));
+        registry.add_client(session("c2", "d2", 100));
+        registry
+            .set_permission("c1", PermissionKind::Gamepad, true)
+            .expect("grant");
+        registry
+            .set_permission("c2", PermissionKind::Gamepad, true)
+            .expect("grant");
+        assert_eq!(registry.get("c1").expect("c1").permissions.gamepad_slot, 2);
+        assert_eq!(registry.get("c2").expect("c2").permissions.gamepad_slot, 3);
+        assert_eq!(
+            registry.set_gamepad_slot("c1", 1),
+            Err(SessionError::GamepadSlotReserved(1))
+        );
+        registry.set_gamepad_slot("c1", 3).expect("swap");
+        assert_eq!(registry.get("c1").expect("c1").permissions.gamepad_slot, 3);
+        assert_eq!(registry.get("c2").expect("c2").permissions.gamepad_slot, 2);
+    }
+
+    #[test]
+    fn gamepad_mode_blocks_mouse_and_keyboard_until_desktop_mode() {
+        let mut registry = SessionRegistry::new();
+        registry.add_client(session("c1", "d1", 100));
+        registry
+            .set_permission("c1", PermissionKind::Mouse, true)
+            .expect("grant");
+        registry
+            .set_permission("c1", PermissionKind::Keyboard, true)
+            .expect("grant");
+        registry
+            .record_held_input("c1", HeldInput::Key("KeyA".into()))
+            .expect("record");
+        registry
+            .record_held_input("c1", HeldInput::MouseButton(1))
+            .expect("record");
+
+        let released = registry
+            .set_input_mode("c1", InputMode::Gamepad)
+            .expect("mode");
+        assert_eq!(released.len(), 2);
+        assert!(!registry.allows_mouse("c1"));
+        assert!(!registry.allows_keyboard("c1"));
+        assert!(
+            !registry
+                .record_held_input("c1", HeldInput::Key("KeyB".into()))
+                .expect("record")
+        );
+
+        registry
+            .set_input_mode("c1", InputMode::Desktop)
+            .expect("mode");
+        assert!(registry.allows_mouse("c1"));
+        assert!(registry.allows_keyboard("c1"));
     }
 }

@@ -19,17 +19,17 @@ an Android client written in Kotlin. It is designed to let a phone discover a PC
 on the same network, pair with it, stream the primary display and system audio,
 and control the desktop or act as a virtual gamepad.
 
-> **Status:** desktop control and streaming milestone (M3). Local-network
-> discovery, PIN pairing, trusted-device reconnects, encrypted multi-client
-> sessions, host-side permission controls, Windows desktop input injection,
-> screen and system-audio streaming, and the Android immersive session UI are
-> implemented. Gamepad mode arrives in M4. See
+> **Status:** gamepad milestone (M4). Local-network discovery, PIN pairing,
+> trusted-device reconnects, encrypted multi-client sessions, host-side
+> permission controls, Windows desktop input injection, screen and system-audio
+> streaming, the Android immersive session UI and the virtual XInput gamepad
+> with touch layouts, profiles and rumble are implemented. See
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the planned MVP scope.
 
 ## Features
 
 The MVP scope is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-Implemented through M3:
+Implemented through M4:
 
 - **Local-network discovery** — mDNS/DNS-SD host advertisement and Android
   discovery, with manual IP/port fallback.
@@ -55,22 +55,32 @@ Implemented through M3:
 - **Android immersive session** — MediaCodec video on a SurfaceView and
   low-latency AudioTrack playback, a telemetry pill, trackpad, keyboard panel
   with shortcuts and media keys, input dock and session quick menu.
+- **Game mode** — up to four virtual Xbox 360 controllers through HIDMaestro
+  with an on-demand elevated .NET helper, automatic slot assignment after
+  physical controllers, manual reassignment, mute/revoke/disconnect per slot,
+  rumble feedback and input release on exit or disconnect.
+- **Touch gamepad** — immersive gamepad overlay with sticks, D-pad, face
+  buttons, bumpers, triggers and center buttons, a drag-to-rearrange layout
+  editor, local per-game profiles with sensitivity, deadzone, scale and
+  vibration settings.
 - **Host tray behavior** — closing the window minimizes it to the tray by
   default; configurable under **Settings**.
 
 Planned for later milestones (not implemented yet):
 
-- **Game mode** — per-client XInput virtual gamepad with touch layouts, a layout
-  editor, per-game profiles, sensitivity/deadzone settings, and rumble (M4).
+- **Polish and expansion** — multi-monitor capture, wake-on-LAN, clipboard,
+  file transfer, diagnostics and a desktop PC-to-PC client (M5).
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the accepted
 [ADRs](docs/adr/) and [`protocol/README.md`](protocol/README.md) for the design.
 
 ## Requirements
 
-- **Host (Windows):** Rust with the MSVC toolchain (`x86_64-pc-windows-msvc`) and
+- **Host (Windows):** Rust with the MSVC toolchain (`x86_64-pc-windows-msvc`),
   `ffmpeg` in `PATH` with a usable H.264 encoder (`h264_nvenc` preferred, then
-  `h264_mf`, then `libx264`).
+  `h264_mf`, then `libx264`) and the .NET 10 runtime for the gamepad helper.
+  The helper build script downloads the pinned HIDMaestro v2.4.2 release when
+  its DLLs are not already present.
 - **Android client:** JDK 17 or newer (for example the Android Studio JBR),
   Android SDK Platform 37, and Android build-tools. The Gradle wrapper (9.8.1)
   is included in `client/`.
@@ -91,7 +101,14 @@ cd host
 cargo run -p r2p-host
 ```
 
-The host opens the window, adds a tray icon and listens on port `47820` (change
+Build the virtual gamepad helper before using game mode:
+
+```bash
+powershell -ExecutionPolicy Bypass -File host/helper/r2p-gamepad/build.ps1
+```
+
+The helper is started elevated through UAC the first time a client enters
+gamepad mode. The host opens the window, adds a tray icon and listens on port `47820` (change
 it under **Settings**; applies after restart). Closing the window minimizes it
 to the tray by default; change this under **Settings**. Configuration is stored
 in `%APPDATA%\r2p\host.json`, host identity and trusted devices in
@@ -132,16 +149,18 @@ also read:
 
 ## Usage
 
-The M3 build provides:
+The M4 build provides:
 
 - **Host:** **Session** shows listening status, a global **Pause all remote
   inputs** control and a **Media streaming** card with video/audio settings,
   UDP endpoints, bitrate, client feedback and sent frame/packet counts.
   **Connected** shows pending pairing requests with the six-digit PIN, connected
-  clients with G/M/K permission toggles, mute and kick actions, held-input
-  count, and the trusted-device list with revoke. **Settings** persists the
-  display name, listen port and minimize-to-tray option. **Slots** and
-  **Telemetry** remain placeholders for M4.
+  clients with G/M/K permission toggles, mute and kick actions, gamepad slot
+  assignment, held-input count, and the trusted-device list with revoke.
+  **Slots** shows the gamepad helper status, physical controllers, active
+  virtual controllers and per-slot mute, revoke, disconnect and reassignment
+  controls. **Settings** persists the display name, listen port and
+  minimize-to-tray option. **Telemetry** remains a placeholder.
 - **Android client:** **Hosts** scans mDNS/DNS-SD hosts, connects by IP/port,
   pairs with the host PIN and stores trusted hosts. **Session** shows connection
   state, latency, permissions, pause/mute notices and the connected-client list,
@@ -150,13 +169,15 @@ The M3 build provides:
   screen, system audio, telemetry pill and a dock for **Mouse**, **Keyboard**
   and **Game**. **Mouse** opens a trackpad with drag, tap, two-finger scroll,
   **Left**, **Right** and **Hold**; **Keyboard** opens text entry, modifiers,
-  keys, shortcuts and media/system keys. The quick menu shows session telemetry
-  and **Disconnect**. **Settings** persists the display name and lists trusted
-  hosts. **Game** remains a placeholder for M4.
+  keys, shortcuts and media/system keys. **Game** switches to the virtual
+  gamepad overlay with P1–P4 slot status, touch sticks, D-pad, face buttons,
+  bumpers, triggers, rumble and a layout/profile dialog for sensitivity,
+  deadzone, scale, vibration and per-game profiles stored locally. The quick
+  menu switches between desktop controls and game mode and opens the layout
+  dialog. **Settings** persists the display name and lists trusted hosts.
 
-Gamepad input is not implemented yet; the interactive mock in
-[`docs/mock/`](docs/mock/) remains the design reference for the planned product
-flow.
+The interactive mock in [`docs/mock/`](docs/mock/) remains the design reference
+for the product flow.
 
 The interactive mock is the design reference for the planned flow:
 

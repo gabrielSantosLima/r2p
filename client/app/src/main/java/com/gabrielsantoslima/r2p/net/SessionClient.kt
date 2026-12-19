@@ -7,6 +7,7 @@ import com.gabrielsantoslima.r2p.protocol.v1.Capabilities
 import com.gabrielsantoslima.r2p.protocol.v1.ClientHello
 import com.gabrielsantoslima.r2p.protocol.v1.ControlEnvelope
 import com.gabrielsantoslima.r2p.protocol.v1.DeviceInfo
+import com.gabrielsantoslima.r2p.protocol.v1.GamepadRumble
 import com.gabrielsantoslima.r2p.protocol.v1.Heartbeat
 import com.gabrielsantoslima.r2p.protocol.v1.MediaOffer
 import com.gabrielsantoslima.r2p.protocol.v1.SessionState
@@ -65,6 +66,7 @@ class SessionConnection private constructor(
         onState: (SessionState) -> Unit,
         onLatency: (Long) -> Unit,
         onMediaOffer: (MediaOffer) -> Unit,
+        onRumble: (GamepadRumble) -> Unit,
     ): SessionEnd {
         val interval = heartbeatIntervalMs.coerceIn(500L, 5_000L)
         connection.socket.soTimeout = interval.toInt()
@@ -81,6 +83,7 @@ class SessionConnection private constructor(
                     when {
                         envelope.hasSessionState() -> onState(envelope.sessionState)
                         envelope.hasMediaOffer() -> onMediaOffer(envelope.mediaOffer)
+                        envelope.hasGamepadRumble() -> onRumble(envelope.gamepadRumble)
                         envelope.hasHeartbeatAck() -> {
                             val ack = envelope.heartbeatAck
                             val sent = sentAt.remove(ack.sequence)
@@ -155,8 +158,8 @@ class SessionConnection private constructor(
                 val capabilities = Capabilities.newBuilder()
                     .setScreenStream(true)
                     .setAudioStream(true)
-                    .setGamepad(false)
-                    .setMaxGamepadSlots(0)
+                    .setGamepad(true)
+                    .setMaxGamepadSlots(4)
                     .addVideoCodecs("h264")
                     .addAudioCodecs("opus")
                     .build()

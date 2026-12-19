@@ -3,6 +3,7 @@ syntax = "proto3";
 package r2p.v1;
 
 import "r2p/v1/common.proto";
+import "r2p/v1/gamepad.proto";
 import "r2p/v1/input.proto";
 import "r2p/v1/media.proto";
 import "r2p/v1/pairing.proto";
@@ -32,5 +33,7 @@ message ControlEnvelope {
     MediaOffer media_offer = 15;
     MediaReady media_ready = 16;
     MediaFeedback media_feedback = 17;
+    GamepadRumble gamepad_rumble = 18;
+    InputModeChange input_mode_change = 19;
   }
 }

@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use eframe::CreationContext;
 use eframe::egui::{self, Align, Color32, Frame, Layout, RichText, ScrollArea, Stroke, Vec2};
-use r2p_core::session::PermissionKind;
+use r2p_core::gamepad::MAX_GAMEPAD_SLOTS;
+use r2p_core::session::{InputMode, PermissionKind};
 use r2p_core::trust::Permissions;
 use r2p_core::{ConfigStore, HostConfig};
 use r2p_protocol::PROTOCOL_MAJOR;
@@ -71,19 +72,17 @@ impl HostTab {
             Self::Connected => {
                 "Approve pairing requests, manage clients, permissions and trusted devices."
             }
-            Self::Slots => "Virtual XInput gamepads and slot assignment arrive in M4.",
-            Self::Telemetry => "Streaming telemetry and diagnostics arrive in M3.",
+            Self::Slots => {
+                "Virtual XInput gamepads, slot assignment, rumble and per-slot controls."
+            }
+            Self::Telemetry => "Streaming telemetry and diagnostics arrive in M5.",
             Self::Settings => "Host configuration is available now and persists locally.",
         }
     }
 
     fn planned(self) -> &'static [&'static str] {
         match self {
-            Self::Slots => &[
-                "Up to four virtual XInput controllers, one per client",
-                "Automatic slot assignment with manual host reassignment",
-                "Touch layouts, layout editor and per-game profiles",
-            ],
+            Self::Slots => &[],
             Self::Telemetry => &[
                 "Control RTT, packet loss and input queue depth",
                 "Encode/decode FPS, bitrate and end-to-end latency",
@@ -278,8 +277,9 @@ impl HostApp {
                 ScrollArea::vertical().show(ui, |ui| match self.tab {
                     HostTab::Session => self.session_ui(ui, snapshot),
                     HostTab::Connected => self.connected_ui(ui, snapshot),
+                    HostTab::Slots => self.slots_ui(ui, snapshot),
                     HostTab::Settings => self.settings_ui(ui, snapshot),
-                    HostTab::Slots | HostTab::Telemetry => self.placeholder_ui(ui),
+                    HostTab::Telemetry => self.placeholder_ui(ui),
                 });
             });
     }
@@ -586,7 +586,7 @@ impl HostApp {
                 );
             } else {
                 for client in &snapshot.clients {
-                    self.client_card(ui, client, snapshot.inputs_paused);
+                    self.client_card(ui, client, snapshot);
                     ui.add_space(10.0);
                 }
             }
@@ -665,7 +665,8 @@ impl HostApp {
         });
     }
 
-    fn client_card(&mut self, ui: &mut egui::Ui, client: &ClientView, inputs_paused: bool) {
+    fn client_card(&mut self, ui: &mut egui::Ui, client: &ClientView, snapshot: &ServerUiState) {
+        let inputs_paused = snapshot.inputs_paused;
         Frame::new()
             .fill(norte::SURFACE_OVERLAY)
             .stroke(Stroke::new(1.0, norte::BORDER))
@@ -681,6 +682,9 @@ impl HostApp {
                             }
                             if inputs_paused {
                                 badge(ui, "PAUSED", norte::WARNING);
+                            }
+                            if client.input_mode == InputMode::Gamepad {
+                                badge(ui, "GAMEPAD MODE", norte::ACCENT);
                             }
                         });
                         ui.label(
@@ -728,6 +732,34 @@ impl HostApp {
                         });
                     }
                 });
+                if client.permissions.gamepad {
+                    ui.add_space(8.0);
+                    ui.horizontal_wrapped(|ui| {
+                        let slot_label = if client.permissions.gamepad_slot == 0 {
+                            "Gamepad slot: unassigned".to_owned()
+                        } else {
+                            format!("Gamepad slot: P{}", client.permissions.gamepad_slot)
+                        };
+                        ui.label(
+                            RichText::new(slot_label)
+                                .size(12.0)
+                                .color(norte::TEXT_MUTED),
+                        );
+                        for slot in 1..=MAX_GAMEPAD_SLOTS {
+                            let reserved =
+                                snapshot.gamepad.physical_mask & (1 << (slot - 1)) != 0;
+                            let active = client.permissions.gamepad_slot == slot;
+                            let response =
+                                slot_button(ui, &format!("P{slot}"), active, !reserved);
+                            if response.clicked() && !active {
+                                self.server.send(HostCommand::SetGamepadSlot {
+                                    client_id: client.client_id.clone(),
+                                    slot,
+                                });
+                            }
+                        }
+                    });
+                }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
                     let mute_label = if client.muted { "Unmute" } else { "Mute" };
@@ -767,6 +799,251 @@ impl HostApp {
                     );
                 });
             });
+    }
+
+    fn slots_ui(&mut self, ui: &mut egui::Ui, snapshot: &ServerUiState) {
+        if snapshot.inputs_paused {
+            Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(0xF2, 0xC9, 0x4C, 24))
+                .stroke(Stroke::new(1.0, norte::WARNING))
+                .corner_radius(8)
+                .inner_margin(12)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(
+                            "All remote inputs are paused. Gamepads are neutral until resumed.",
+                        )
+                        .size(13.0)
+                        .color(norte::WARNING),
+                    );
+                });
+            ui.add_space(12.0);
+        }
+
+        if let Some(error) = &snapshot.gamepad.error {
+            Frame::new()
+                .fill(Color32::from_rgba_unmultiplied(0xF2, 0x6E, 0x6E, 24))
+                .stroke(Stroke::new(1.0, norte::DANGER))
+                .corner_radius(8)
+                .inner_margin(14)
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("Gamepad helper error: {error}"))
+                            .size(13.0)
+                            .color(norte::DANGER),
+                    );
+                });
+            ui.add_space(12.0);
+        }
+
+        card(ui, |ui| {
+            ui.horizontal(|ui| {
+                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(12.0), egui::Sense::hover());
+                let (color, label) = if snapshot.gamepad.helper_running {
+                    (norte::SUCCESS, "Gamepad helper running")
+                } else {
+                    (norte::TEXT_MUTED, "Gamepad helper idle")
+                };
+                ui.painter().circle_filled(dot_rect.center(), 5.0, color);
+                ui.label(RichText::new(label).size(18.0).strong());
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    badge(ui, "M4", norte::ACCENT);
+                });
+            });
+            ui.add_space(10.0);
+            info_row(
+                ui,
+                "Backend",
+                "HIDMaestro · Xbox 360 Controller (Wired) · elevated helper",
+            );
+            let physical = slot_list(snapshot.gamepad.physical_mask);
+            info_row(
+                ui,
+                "Physical controllers",
+                if physical.is_empty() {
+                    "None detected"
+                } else {
+                    &physical
+                },
+            );
+            let active = if snapshot.gamepad.controllers.is_empty() {
+                "None".to_owned()
+            } else {
+                snapshot
+                    .gamepad
+                    .controllers
+                    .iter()
+                    .map(|slot| format!("P{slot}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            info_row(ui, "Active controllers", &active);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let retry = egui::Button::new(RichText::new("Retry gamepad helper").size(13.0))
+                    .fill(norte::SURFACE_RAISED)
+                    .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
+                    .corner_radius(6);
+                if ui.add(retry).clicked() {
+                    self.server.send(HostCommand::RestartGamepadHelper);
+                }
+                ui.label(
+                    RichText::new(
+                        "The helper starts elevated through UAC when a client enters gamepad mode and exits when the last controller is removed.",
+                    )
+                    .size(11.0)
+                    .color(norte::TEXT_MUTED),
+                );
+            });
+        });
+
+        ui.add_space(16.0);
+
+        for slot in 1..=MAX_GAMEPAD_SLOTS {
+            let reserved = snapshot.gamepad.physical_mask & (1 << (slot - 1)) != 0;
+            let owner = snapshot.clients.iter().find(|client| {
+                client.permissions.gamepad && client.permissions.gamepad_slot == slot
+            });
+            Frame::new()
+                .fill(norte::SURFACE_OVERLAY)
+                .stroke(Stroke::new(1.0, norte::BORDER))
+                .corner_radius(8)
+                .inner_margin(14)
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        badge(ui, &format!("P{slot}"), norte::ACCENT);
+                        if reserved {
+                            ui.label(
+                                RichText::new("Occupied by a physical controller")
+                                    .size(15.0)
+                                    .strong(),
+                            );
+                        } else if let Some(client) = owner {
+                            ui.label(RichText::new(&client.display_name).size(15.0).strong());
+                            if client.input_mode == InputMode::Gamepad {
+                                badge(ui, "GAMEPAD MODE", norte::ACCENT);
+                            }
+                            if client.muted {
+                                badge(ui, "MUTED", norte::WARNING);
+                            }
+                            if client.permissions.gamepad {
+                                let controller_ready = snapshot.gamepad.controllers.contains(&slot);
+                                if controller_ready {
+                                    badge(ui, "CONTROLLER READY", norte::SUCCESS);
+                                } else if client.input_mode == InputMode::Gamepad {
+                                    badge(ui, "STARTING HELPER", norte::INFO);
+                                } else {
+                                    badge(ui, "WAITING FOR GAMEPAD MODE", norte::BORDER_STRONG);
+                                }
+                            }
+                        } else {
+                            ui.label(RichText::new("Free slot").size(15.0).strong());
+                        }
+                    });
+                    if let Some(client) = owner {
+                        ui.add_space(8.0);
+                        ui.horizontal_wrapped(|ui| {
+                            let mute_label = if client.muted { "Unmute" } else { "Mute" };
+                            if ui
+                                .add(
+                                    egui::Button::new(RichText::new(mute_label).size(12.0))
+                                        .fill(norte::SURFACE_RAISED)
+                                        .stroke(Stroke::new(1.0, norte::BORDER_STRONG))
+                                        .corner_radius(6),
+                                )
+                                .clicked()
+                            {
+                                self.server.send(HostCommand::SetMuted {
+                                    client_id: client.client_id.clone(),
+                                    muted: !client.muted,
+                                });
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Revoke gamepad")
+                                            .size(12.0)
+                                            .color(norte::DANGER),
+                                    )
+                                    .fill(norte::SURFACE_RAISED)
+                                    .stroke(Stroke::new(1.0, norte::DANGER))
+                                    .corner_radius(6),
+                                )
+                                .clicked()
+                            {
+                                self.server.send(HostCommand::SetPermission {
+                                    client_id: client.client_id.clone(),
+                                    kind: PermissionKind::Gamepad,
+                                    allowed: false,
+                                });
+                            }
+                            if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Disconnect").size(12.0).color(norte::DANGER),
+                                    )
+                                    .fill(norte::SURFACE_RAISED)
+                                    .stroke(Stroke::new(1.0, norte::DANGER))
+                                    .corner_radius(6),
+                                )
+                                .clicked()
+                            {
+                                self.server.send(HostCommand::Kick {
+                                    client_id: client.client_id.clone(),
+                                });
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(
+                                RichText::new("Reassign to:")
+                                    .size(12.0)
+                                    .color(norte::TEXT_MUTED),
+                            );
+                            for target in 1..=MAX_GAMEPAD_SLOTS {
+                                let target_reserved =
+                                    snapshot.gamepad.physical_mask & (1 << (target - 1)) != 0;
+                                let active = target == slot;
+                                let response = slot_button(
+                                    ui,
+                                    &format!("P{target}"),
+                                    active,
+                                    !target_reserved,
+                                );
+                                if response.clicked() && !active {
+                                    self.server.send(HostCommand::SetGamepadSlot {
+                                        client_id: client.client_id.clone(),
+                                        slot: target,
+                                    });
+                                }
+                            }
+                        });
+                    }
+                });
+            ui.add_space(8.0);
+        }
+
+        let waiting: Vec<&ClientView> = snapshot
+            .clients
+            .iter()
+            .filter(|client| client.permissions.gamepad && client.permissions.gamepad_slot == 0)
+            .collect();
+        if !waiting.is_empty() {
+            card(ui, |ui| {
+                ui.label(RichText::new("Waiting for a free slot").size(15.0).strong());
+                ui.add_space(4.0);
+                for client in waiting {
+                    ui.label(
+                        RichText::new(format!(
+                            "{} · gamepad permission granted, no slot available",
+                            client.display_name
+                        ))
+                        .size(12.0)
+                        .color(norte::TEXT_MUTED),
+                    );
+                }
+            });
+        }
     }
 
     fn placeholder_ui(&self, ui: &mut egui::Ui) {
@@ -1066,16 +1343,43 @@ fn permission_button(ui: &mut egui::Ui, label: &str, active: bool) -> egui::Resp
     )
 }
 
+fn slot_button(ui: &mut egui::Ui, label: &str, active: bool, enabled: bool) -> egui::Response {
+    let (fill, stroke, text_color) = if active {
+        (norte::ACCENT, norte::ACCENT, norte::ACCENT_CONTRAST)
+    } else if enabled {
+        (norte::SURFACE_RAISED, norte::BORDER_STRONG, norte::TEXT)
+    } else {
+        (norte::SURFACE, norte::BORDER, norte::TEXT_MUTED)
+    };
+    let button = egui::Button::new(RichText::new(label).size(12.0).color(text_color))
+        .fill(fill)
+        .stroke(Stroke::new(1.0, stroke))
+        .corner_radius(6);
+    ui.add_enabled(enabled || active, button)
+}
+
+fn slot_list(mask: u8) -> String {
+    (1..=MAX_GAMEPAD_SLOTS)
+        .filter(|slot| mask & (1 << (slot - 1)) != 0)
+        .map(|slot| format!("P{slot}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn permissions_summary(permissions: Permissions) -> String {
-    let mut parts = Vec::new();
+    let mut parts: Vec<String> = Vec::new();
     if permissions.mouse {
-        parts.push("Mouse");
+        parts.push("Mouse".to_owned());
     }
     if permissions.keyboard {
-        parts.push("Keyboard");
+        parts.push("Keyboard".to_owned());
     }
     if permissions.gamepad {
-        parts.push("Gamepad");
+        if permissions.gamepad_slot > 0 {
+            parts.push(format!("Gamepad P{}", permissions.gamepad_slot));
+        } else {
+            parts.push("Gamepad".to_owned());
+        }
     }
     if parts.is_empty() {
         "No input permissions".to_owned()

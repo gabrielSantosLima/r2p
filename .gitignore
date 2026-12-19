@@ -26,3 +26,8 @@ Thumbs.db
 # Local-only spikes (throwaway prototypes and spike reports)
 spikes/
 docs/spikes/
+
+# Gamepad helper build inputs and outputs
+host/helper/lib/
+host/helper/r2p-gamepad/bin/
+host/helper/r2p-gamepad/obj/

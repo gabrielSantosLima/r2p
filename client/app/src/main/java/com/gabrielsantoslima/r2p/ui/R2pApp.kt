@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.SystemClock
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -168,7 +169,7 @@ private fun NorteCard(
 }
 
 @Composable
-private fun norteTextFieldColors() = OutlinedTextFieldDefaults.colors(
+internal fun norteTextFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = NorteColors.Text,
     unfocusedTextColor = NorteColors.Text,
     focusedContainerColor = NorteColors.SurfaceOverlay,
@@ -773,34 +774,42 @@ private fun PlaceholderScreen(tab: ClientTab) {
             }
 
             Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            if (tab.planned.isEmpty()) {
                 Text(
-                    text = "PLANNED SCOPE",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = "Available from the session dock while connected to a host.",
+                    style = MaterialTheme.typography.bodyLarge,
                     color = NorteColors.TextMuted,
                 )
-                Spacer(Modifier.width(10.dp))
-                StageBadge("ARRIVES IN ${tab.stage}", NorteColors.Info)
-            }
-            Spacer(Modifier.height(10.dp))
-
-            for (item in tab.planned) {
-                Row(modifier = Modifier.padding(vertical = 3.dp)) {
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "•",
-                        color = NorteColors.Accent,
-                        modifier = Modifier.width(16.dp),
+                        text = "PLANNED SCOPE",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NorteColors.TextMuted,
                     )
-                    Text(text = item, style = MaterialTheme.typography.bodyLarge)
+                    Spacer(Modifier.width(10.dp))
+                    StageBadge("ARRIVES IN ${tab.stage}", NorteColors.Info)
                 }
-            }
+                Spacer(Modifier.height(10.dp))
 
-            Spacer(Modifier.height(14.dp))
-            Text(
-                text = "This screen is a placeholder; the feature is planned for a later milestone.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = NorteColors.TextMuted,
-            )
+                for (item in tab.planned) {
+                    Row(modifier = Modifier.padding(vertical = 3.dp)) {
+                        Text(
+                            text = "•",
+                            color = NorteColors.Accent,
+                            modifier = Modifier.width(16.dp),
+                        )
+                        Text(text = item, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    text = "This screen is a placeholder; the feature is planned for a later milestone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = NorteColors.TextMuted,
+                )
+            }
         }
     }
 }
@@ -1031,7 +1040,18 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
     var showQuickMenu by remember { mutableStateOf(false) }
     var showTrackpad by remember { mutableStateOf(false) }
     var showKeyboard by remember { mutableStateOf(false) }
+    var showGamepadSettings by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
+
+    BackHandler(
+        enabled = state.gamepadMode &&
+            !showQuickMenu &&
+            !showGamepadSettings &&
+            !showTrackpad &&
+            !showKeyboard,
+    ) {
+        viewModel.exitGamepadMode()
+    }
 
     DisposableEffect(Unit) {
         val activity = context.findActivity()
@@ -1051,7 +1071,7 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
     }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AndroidView(
                 factory = { ctx ->
                     SurfaceView(ctx).apply {
@@ -1075,7 +1095,17 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                modifier = Modifier
+                    .align(if (state.gamepadMode) Alignment.TopCenter else Alignment.Center)
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f)
+                    .then(
+                        if (state.gamepadMode) {
+                            Modifier.statusBarsPadding().padding(top = 48.dp)
+                        } else {
+                            Modifier
+                        },
+                    ),
             )
         }
 
@@ -1112,6 +1142,14 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             }
         }
 
+        if (state.gamepadMode) {
+            GamepadOverlay(
+                state = state,
+                session = session,
+                viewModel = viewModel,
+            )
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1124,6 +1162,17 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 contentDescription = "Quick menu",
             ) {
                 showQuickMenu = true
+            }
+            if (state.gamepadMode) {
+                Spacer(Modifier.width(8.dp))
+                GamepadSlotBadge(session.state.permissions.gamepad, session.state.permissions.gamepadSlot)
+                Spacer(Modifier.width(8.dp))
+                OverlayIconButton(
+                    iconRes = R.drawable.ic_settings,
+                    contentDescription = "Gamepad layout",
+                ) {
+                    showGamepadSettings = true
+                }
             }
             Spacer(Modifier.weight(1f))
             TelemetryPill(session.latencyMs, media)
@@ -1149,7 +1198,7 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             }
         }
 
-        if (!showTrackpad && !showKeyboard) {
+        if (!state.gamepadMode && !showTrackpad && !showKeyboard) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1180,9 +1229,11 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 DockButton(
                     iconRes = R.drawable.ic_gamepad,
                     label = "Game",
-                    active = false,
+                    active = state.gamepadMode,
                 ) {
-                    notice = "Game mode arrives in M4"
+                    showTrackpad = false
+                    showKeyboard = false
+                    viewModel.enterGamepadMode()
                 }
             }
         }
@@ -1214,13 +1265,59 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
             QuickMenuDialog(
                 session = session,
                 media = media,
+                gamepadMode = state.gamepadMode,
                 onDismiss = { showQuickMenu = false },
+                onEnterGamepadMode = {
+                    showQuickMenu = false
+                    viewModel.enterGamepadMode()
+                },
+                onExitGamepadMode = {
+                    showQuickMenu = false
+                    viewModel.exitGamepadMode()
+                },
+                onOpenGamepadSettings = {
+                    showQuickMenu = false
+                    showGamepadSettings = true
+                },
                 onDisconnect = {
                     showQuickMenu = false
                     viewModel.disconnectSession()
                 },
             )
         }
+
+        if (showGamepadSettings) {
+            GamepadSettingsDialog(
+                state = state,
+                viewModel = viewModel,
+                onDismiss = { showGamepadSettings = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GamepadSlotBadge(granted: Boolean, slot: Int) {
+    val assigned = granted && slot in 1..4
+    val shape = RoundedCornerShape(NorteRadius.Pill)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(NorteColors.SurfaceOverlay.copy(alpha = 0.86f))
+            .border(
+                1.dp,
+                if (assigned) NorteColors.Accent else NorteColors.Warning,
+                shape,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = if (assigned) "P$slot" else "NO SLOT",
+            color = if (assigned) NorteColors.Text else NorteColors.Warning,
+            style = MaterialTheme.typography.labelMedium,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+        )
     }
 }
 
@@ -1307,7 +1404,11 @@ private fun DockButton(
 private fun QuickMenuDialog(
     session: SessionUiState.Connected,
     media: MediaStats,
+    gamepadMode: Boolean,
     onDismiss: () -> Unit,
+    onEnterGamepadMode: () -> Unit,
+    onExitGamepadMode: () -> Unit,
+    onOpenGamepadSettings: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     val ownId = session.state.sessionId
@@ -1359,6 +1460,20 @@ private fun QuickMenuDialog(
                         color = NorteColors.Warning,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = if (gamepadMode) onExitGamepadMode else onEnterGamepadMode,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (gamepadMode) "Desktop controls" else "Game mode")
+                }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(
+                    onClick = onOpenGamepadSettings,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Gamepad layout & profiles")
                 }
             }
         },

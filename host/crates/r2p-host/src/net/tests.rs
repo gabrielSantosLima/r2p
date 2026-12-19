@@ -4,8 +4,10 @@ use std::time::{Duration, Instant};
 use p256::ecdsa::signature::Signer;
 use p256::ecdsa::{Signature, SigningKey};
 use p256::pkcs8::EncodePublicKey;
+use r2p_core::gamepad::GamepadState;
 use r2p_core::pairing::{self, PairingTranscript, ProofRole};
 use r2p_core::session::PermissionKind;
+use r2p_gamepad_windows::{GamepadBackend, GamepadEvent, GamepadStatus};
 use r2p_protocol::v1 as proto;
 use rustls::RootCertStore;
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -18,7 +20,7 @@ use tokio_rustls::client::TlsStream;
 
 use super::framing::{read_frame, write_frame};
 use super::server::{
-    HostCommand, ServerConfig, ServerHandle, ServerShared, ServerUiState, run_server,
+    HostCommand, ServerConfig, ServerHandle, ServerShared, ServerUiState, run_server_with,
 };
 
 struct TestServer {
@@ -39,6 +41,14 @@ impl TestServer {
 }
 
 async fn spawn_server(heartbeat_ms: u32, timeout_ms: u64) -> TestServer {
+    spawn_server_inner(heartbeat_ms, timeout_ms, None).await.0
+}
+
+async fn spawn_server_inner(
+    heartbeat_ms: u32,
+    timeout_ms: u64,
+    gamepad: Option<Box<dyn GamepadBackend>>,
+) -> (TestServer, Option<mpsc::UnboundedSender<GamepadEvent>>) {
     let dir = tempfile::tempdir().expect("temp dir");
     let identity_dir = dir.path().join("identity");
     let shared = Arc::new(ServerShared::for_test(None));
@@ -54,19 +64,110 @@ async fn spawn_server(heartbeat_ms: u32, timeout_ms: u64) -> TestServer {
     };
     let (ready_tx, ready_rx) = oneshot::channel();
     let shared_clone = Arc::clone(&shared);
+    let (event_tx, event_rx) = if gamepad.is_some() {
+        let (tx, rx) = mpsc::unbounded_channel();
+        (Some(tx), Some(rx))
+    } else {
+        (None, None)
+    };
     tokio::spawn(async move {
-        let _ = run_server(config, shared_clone, command_rx, Some(ready_tx)).await;
+        let _ = run_server_with(
+            config,
+            shared_clone,
+            command_rx,
+            Some(ready_tx),
+            gamepad,
+            event_rx,
+        )
+        .await;
     });
     let port = ready_rx
         .await
         .expect("ready channel")
         .expect("server should bind");
     let cert_der = std::fs::read(identity_dir.join("cert.der")).expect("cert file");
-    TestServer {
-        handle: ServerHandle { commands, shared },
-        _dir: dir,
-        port,
-        cert_der,
+    (
+        TestServer {
+            handle: ServerHandle { commands, shared },
+            _dir: dir,
+            port,
+            cert_der,
+        },
+        event_tx,
+    )
+}
+
+#[derive(Default)]
+struct FakeGamepad {
+    ensures: std::sync::Mutex<Vec<u8>>,
+    resets: std::sync::Mutex<Vec<u8>>,
+    removed: std::sync::Mutex<Vec<u8>>,
+    states: std::sync::Mutex<Vec<(u8, GamepadState)>>,
+    restarts: std::sync::Mutex<u32>,
+}
+
+impl FakeGamepad {
+    fn ensures(&self) -> Vec<u8> {
+        self.ensures.lock().expect("ensures").clone()
+    }
+    fn resets(&self) -> Vec<u8> {
+        self.resets.lock().expect("resets").clone()
+    }
+    fn removed(&self) -> Vec<u8> {
+        self.removed.lock().expect("removed").clone()
+    }
+    fn last_state(&self) -> Option<(u8, GamepadState)> {
+        self.states.lock().expect("states").last().copied()
+    }
+}
+
+impl GamepadBackend for FakeGamepad {
+    fn ensure_slot(&self, slot: u8) {
+        self.ensures.lock().expect("ensures").push(slot);
+    }
+    fn submit(&self, slot: u8, state: GamepadState) {
+        self.states.lock().expect("states").push((slot, state));
+    }
+    fn reset(&self, slot: u8) {
+        self.resets.lock().expect("resets").push(slot);
+    }
+    fn remove_slot(&self, slot: u8) {
+        self.removed.lock().expect("removed").push(slot);
+    }
+    fn restart(&self) {
+        *self.restarts.lock().expect("restarts") += 1;
+    }
+    fn status(&self) -> GamepadStatus {
+        GamepadStatus {
+            helper_running: !self.ensures().is_empty()
+                && self.removed().len() < self.ensures().len(),
+            physical_mask: 0,
+            controllers: self.ensures(),
+            error: None,
+        }
+    }
+}
+
+struct SharedFakeGamepad(Arc<FakeGamepad>);
+
+impl GamepadBackend for SharedFakeGamepad {
+    fn ensure_slot(&self, slot: u8) {
+        self.0.ensure_slot(slot);
+    }
+    fn submit(&self, slot: u8, state: GamepadState) {
+        self.0.submit(slot, state);
+    }
+    fn reset(&self, slot: u8) {
+        self.0.reset(slot);
+    }
+    fn remove_slot(&self, slot: u8) {
+        self.0.remove_slot(slot);
+    }
+    fn restart(&self) {
+        self.0.restart();
+    }
+    fn status(&self) -> GamepadStatus {
+        self.0.status()
     }
 }
 
@@ -781,6 +882,160 @@ async fn media_offer_and_feedback_are_exchanged() {
         .await
     );
     assert!(!server.snapshot().media_active);
+}
+
+#[tokio::test]
+async fn gamepad_mode_routes_input_rumble_and_releases_on_disconnect() {
+    let fake = Arc::new(FakeGamepad::default());
+    let (server, event_tx) = spawn_server_inner(
+        500,
+        1_500,
+        Some(Box::new(SharedFakeGamepad(Arc::clone(&fake)))),
+    )
+    .await;
+    let event_tx = event_tx.expect("event sender");
+    let (key, result) = pair_client(&server, "device-gamepad", "Game Phone", None).await;
+    assert!(result.approved);
+    let (mut stream, _state) = connect_session(&server, "device-gamepad", &key).await;
+    assert!(wait_for(|| server.snapshot().clients.len() == 1).await);
+
+    event_tx
+        .send(GamepadEvent::Hello {
+            physical_mask: 0b0001,
+        })
+        .expect("hello event");
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    server.send(HostCommand::SetPermission {
+        client_id: server.snapshot().clients[0].client_id.clone(),
+        kind: PermissionKind::Gamepad,
+        allowed: true,
+    });
+    assert!(
+        wait_for(|| {
+            server.snapshot().clients.first().is_some_and(|client| {
+                client.permissions.gamepad && client.permissions.gamepad_slot == 2
+            })
+        })
+        .await
+    );
+    assert!(
+        fake.ensures().is_empty(),
+        "controller starts in gamepad mode"
+    );
+
+    write_frame(
+        &mut stream,
+        &wrap(proto::control_envelope::Message::InputModeChange(
+            proto::InputModeChange {
+                mode: proto::InputMode::Gamepad as i32,
+            },
+        )),
+    )
+    .await
+    .expect("send gamepad mode");
+    assert!(wait_for(|| fake.ensures() == vec![2]).await);
+
+    let input = proto::InputMessage {
+        sequence: 1,
+        payload: Some(proto::input_message::Payload::Gamepad(
+            proto::GamepadState {
+                slot: 99,
+                axes: vec![0.5, -0.25, 1.5, -2.0],
+                buttons: u32::MAX,
+                dpad: u32::MAX,
+                left_trigger: 2.0,
+                right_trigger: -1.0,
+            },
+        )),
+    };
+    write_frame(
+        &mut stream,
+        &wrap(proto::control_envelope::Message::Input(input)),
+    )
+    .await
+    .expect("send gamepad state");
+    assert!(
+        wait_for(|| {
+            fake.last_state().is_some_and(|(slot, state)| {
+                slot == 2
+                    && state.buttons == r2p_core::gamepad::buttons::ALL
+                    && state.dpad == r2p_core::gamepad::dpad::ALL
+                    && state.left_x == 0.5
+                    && state.left_y == -0.25
+                    && state.right_x == 1.0
+                    && state.right_y == -1.0
+                    && state.left_trigger == 1.0
+                    && state.right_trigger == 0.0
+            })
+        })
+        .await
+    );
+
+    event_tx
+        .send(GamepadEvent::Rumble {
+            slot: 2,
+            left: 0.5,
+            right: 0.25,
+        })
+        .expect("rumble event");
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let rumble = loop {
+        assert!(Instant::now() < deadline, "timed out waiting for rumble");
+        let envelope = read_env(&mut stream).await;
+        if let Some(proto::control_envelope::Message::GamepadRumble(rumble)) = envelope.message {
+            break rumble;
+        }
+    };
+    assert_eq!(rumble.slot, 2);
+    assert!((rumble.left_motor - 0.5).abs() < 0.001);
+    assert!((rumble.right_motor - 0.25).abs() < 0.001);
+    assert_eq!(rumble.duration_ms, 250);
+
+    server.send(HostCommand::SetMuted {
+        client_id: server.snapshot().clients[0].client_id.clone(),
+        muted: true,
+    });
+    assert!(wait_for(|| fake.resets().contains(&2)).await);
+    server.send(HostCommand::SetMuted {
+        client_id: server.snapshot().clients[0].client_id.clone(),
+        muted: false,
+    });
+    assert!(wait_for(|| !server.snapshot().clients[0].muted).await);
+
+    let resets_before_pause = fake.resets().len();
+    server.send(HostCommand::SetInputsPaused(true));
+    assert!(wait_for(|| fake.resets().len() > resets_before_pause).await);
+    server.send(HostCommand::SetInputsPaused(false));
+    assert!(wait_for(|| !server.snapshot().inputs_paused).await);
+
+    write_frame(
+        &mut stream,
+        &wrap(proto::control_envelope::Message::InputModeChange(
+            proto::InputModeChange {
+                mode: proto::InputMode::Desktop as i32,
+            },
+        )),
+    )
+    .await
+    .expect("send desktop mode");
+    assert!(wait_for(|| fake.removed() == vec![2]).await);
+
+    write_frame(
+        &mut stream,
+        &wrap(proto::control_envelope::Message::InputModeChange(
+            proto::InputModeChange {
+                mode: proto::InputMode::Gamepad as i32,
+            },
+        )),
+    )
+    .await
+    .expect("send gamepad mode again");
+    assert!(wait_for(|| fake.ensures() == vec![2, 2]).await);
+
+    drop(stream);
+    assert!(wait_for(|| server.snapshot().clients.is_empty()).await);
+    assert!(wait_for(|| fake.removed() == vec![2, 2]).await);
 }
 
 #[tokio::test]

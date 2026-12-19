@@ -5,6 +5,7 @@ members = [
     "crates/r2p-protocol",
     "crates/r2p-input-windows",
     "crates/r2p-media-windows",
+    "crates/r2p-gamepad-windows",
     "crates/r2p-host",
 ]
 
@@ -49,4 +50,5 @@ opus = "0.4.0"
 r2p-core = { path = "crates/r2p-core" }
 r2p-input-windows = { path = "crates/r2p-input-windows" }
 r2p-media-windows = { path = "crates/r2p-media-windows" }
+r2p-gamepad-windows = { path = "crates/r2p-gamepad-windows" }
 r2p-protocol = { path = "crates/r2p-protocol" }

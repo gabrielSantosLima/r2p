@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -9,11 +9,14 @@ use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use p256::pkcs8::DecodePublicKey;
 use r2p_core::HostConfig;
+use r2p_core::gamepad::{GamepadState, MAX_GAMEPAD_SLOTS};
 use r2p_core::pairing::{self, PAIRING_TTL_SECONDS, PairingTranscript, ProofRole};
 use r2p_core::session::{
-    ClientSession, HeldInput, HeldInputs, PermissionKind, ReleasedInputs, SessionRegistry,
+    ClientSession, HeldInput, HeldInputs, InputMode, PermissionKind, ReleasedInputs,
+    SessionRegistry,
 };
 use r2p_core::trust::{Permissions, TrustStore, TrustedDevice};
+use r2p_gamepad_windows::{GamepadBackend, GamepadEvent, GamepadService, GamepadStatus};
 use r2p_protocol::v1 as proto;
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
@@ -24,7 +27,7 @@ use uuid::Uuid;
 
 use super::framing::{read_frame, write_frame};
 use super::identity::{HostIdentity, load_or_create};
-use super::media::{MediaService, MediaView};
+use super::media::MediaService;
 
 pub const SERVICE_TYPE: &str = "_r2p._tcp.local.";
 pub const DEFAULT_HEARTBEAT_MS: u32 = 2_000;
@@ -81,6 +84,7 @@ pub struct ClientView {
     pub connected_secs: u64,
     pub last_seen_secs_ago: u64,
     pub held_input_count: usize,
+    pub input_mode: InputMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +117,7 @@ pub struct ServerUiState {
     pub media_frames_sent: u64,
     pub media_packets_sent: u64,
     pub media_error: Option<String>,
+    pub gamepad: GamepadStatus,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +142,11 @@ pub enum HostCommand {
         pairing_id: String,
     },
     UpdateDisplayName(String),
+    SetGamepadSlot {
+        client_id: String,
+        slot: u8,
+    },
+    RestartGamepadHelper,
 }
 
 pub struct ServerShared {
@@ -228,6 +238,8 @@ struct ServerCore {
     rate_limits: HashMap<IpAddr, RateLimit>,
     listen_port: u16,
     media: Option<MediaService>,
+    gamepads: Box<dyn GamepadBackend>,
+    active_gamepads: BTreeSet<u8>,
 }
 
 impl ServerCore {
@@ -260,6 +272,7 @@ impl ServerCore {
                 connected_secs: now.saturating_sub(client.connected_at_ms) / 1000,
                 last_seen_secs_ago: now.saturating_sub(client.last_seen_ms) / 1000,
                 held_input_count: client.held_inputs.len(),
+                input_mode: client.input_mode,
             })
             .collect();
 
@@ -290,7 +303,7 @@ impl ServerCore {
             .media
             .as_ref()
             .map(MediaService::ui_view)
-            .unwrap_or_else(MediaView::default);
+            .unwrap_or_default();
 
         ServerUiState {
             listening: true,
@@ -311,7 +324,124 @@ impl ServerCore {
             media_frames_sent: media.frames_sent,
             media_packets_sent: media.packets_sent,
             media_error: media.error,
+            gamepad: self.gamepads.status(),
         }
+    }
+
+    fn desired_gamepad_slots(&self) -> BTreeMap<u8, String> {
+        let mut desired = BTreeMap::new();
+        for client in self.registry.clients() {
+            let slot = client.permissions.gamepad_slot;
+            if client.permissions.gamepad
+                && (1..=MAX_GAMEPAD_SLOTS).contains(&slot)
+                && client.input_mode == InputMode::Gamepad
+                && self
+                    .registry
+                    .gamepad_slot_owner(slot)
+                    .is_some_and(|owner| owner.client_id == client.client_id)
+            {
+                desired.insert(slot, client.client_id.clone());
+            }
+        }
+        desired
+    }
+
+    fn reconcile_gamepads(&mut self) {
+        let desired = self.desired_gamepad_slots();
+        let active: Vec<u8> = self.active_gamepads.iter().copied().collect();
+        for slot in active {
+            if !desired.contains_key(&slot) {
+                self.gamepads.remove_slot(slot);
+                self.active_gamepads.remove(&slot);
+            }
+        }
+        for &slot in desired.keys() {
+            if !self.active_gamepads.contains(&slot) {
+                self.gamepads.ensure_slot(slot);
+                self.active_gamepads.insert(slot);
+            }
+        }
+    }
+
+    fn reset_gamepad_for_client(&self, client_id: &str) {
+        if let Some(client) = self.registry.get(client_id) {
+            let slot = client.permissions.gamepad_slot;
+            if slot > 0 && self.active_gamepads.contains(&slot) {
+                self.gamepads.reset(slot);
+            }
+        }
+    }
+
+    fn reset_all_gamepads(&self) {
+        for slot in &self.active_gamepads {
+            self.gamepads.reset(*slot);
+        }
+    }
+
+    fn persist_connected_permissions(&mut self) {
+        let mut changed = false;
+        let permissions: Vec<(String, Permissions)> = self
+            .registry
+            .clients()
+            .map(|client| (client.device_id.clone(), client.permissions))
+            .collect();
+        for (device_id, permissions) in permissions {
+            if self.trust.set_permissions(&device_id, permissions) {
+                changed = true;
+            }
+        }
+        if changed && let Err(err) = self.trust.save() {
+            tracing::error!(event = "trust_save_error", error = %err);
+        }
+    }
+
+    fn send_gamepad_rumble(&self, slot: u8, left: f32, right: f32) {
+        let Some(owner) = self.registry.gamepad_slot_owner(slot) else {
+            return;
+        };
+        if !owner.permissions.gamepad || owner.muted {
+            return;
+        }
+        let client_id = owner.client_id.clone();
+        if let Some(runtime) = self.clients.get(&client_id) {
+            let _ = runtime.tx.send(ConnectionOut::Message(wrap_message(
+                proto::control_envelope::Message::GamepadRumble(proto::GamepadRumble {
+                    slot: u32::from(slot),
+                    left_motor: left.clamp(0.0, 1.0),
+                    right_motor: right.clamp(0.0, 1.0),
+                    duration_ms: 250,
+                }),
+            )));
+        }
+    }
+
+    fn handle_gamepad_event(&mut self, event: GamepadEvent, shared: &ServerShared) {
+        match event {
+            GamepadEvent::Hello { physical_mask } => {
+                self.registry.set_reserved_gamepad_slots(physical_mask);
+                self.persist_connected_permissions();
+                self.broadcast_session_state();
+                self.reconcile_gamepads();
+                tracing::info!(event = "gamepad_helper_ready", physical_mask);
+            }
+            GamepadEvent::SlotReady { slot } => {
+                tracing::info!(event = "gamepad_slot_ready", slot);
+            }
+            GamepadEvent::SlotRemoved { slot } => {
+                tracing::info!(event = "gamepad_slot_removed", slot);
+            }
+            GamepadEvent::Rumble { slot, left, right } => {
+                self.send_gamepad_rumble(slot, left, right);
+            }
+            GamepadEvent::Error { slot, message } => {
+                tracing::warn!(event = "gamepad_helper_error", slot = ?slot, error = %message);
+            }
+            GamepadEvent::HelperExited => {
+                self.active_gamepads.clear();
+                tracing::info!(event = "gamepad_helper_exited");
+            }
+        }
+        self.publish(shared);
     }
 
     fn publish(&self, shared: &ServerShared) {
@@ -362,6 +492,14 @@ impl ServerCore {
                             }
                         }
                         log_released(&update.released);
+                        if kind == PermissionKind::Gamepad
+                            || !update.ownership_revoked_from.is_empty()
+                        {
+                            self.persist_connected_permissions();
+                        }
+                        if kind == PermissionKind::Gamepad {
+                            self.reconcile_gamepads();
+                        }
                         self.broadcast_session_state();
                         tracing::info!(
                             event = "permission_changed",
@@ -382,6 +520,9 @@ impl ServerCore {
                         if !released.is_empty() {
                             log_released_one(&client_id, &released);
                         }
+                        if muted {
+                            self.reset_gamepad_for_client(&client_id);
+                        }
                         self.broadcast_session_state();
                         tracing::info!(event = "client_muted_changed", client_id = %client_id, muted);
                     }
@@ -393,6 +534,9 @@ impl ServerCore {
             HostCommand::SetInputsPaused(paused) => {
                 let released = self.registry.set_inputs_paused(paused);
                 log_released(&released);
+                if paused {
+                    self.reset_all_gamepads();
+                }
                 self.broadcast_session_state();
                 tracing::info!(event = "inputs_paused_changed", paused);
             }
@@ -415,7 +559,9 @@ impl ServerCore {
                         log_released_one(&session.client_id, &released);
                     }
                     self.trust.update_last_seen(&session.device_id, now_ms());
+                    self.persist_connected_permissions();
                     let _ = self.trust.save();
+                    self.reconcile_gamepads();
                     self.broadcast_session_state();
                     tracing::info!(event = "client_kicked", client_id = %client_id, device_id = %session.device_id);
                 }
@@ -453,6 +599,8 @@ impl ServerCore {
                         log_released_one(&session.client_id, &released);
                     }
                 }
+                self.persist_connected_permissions();
+                self.reconcile_gamepads();
                 self.broadcast_session_state();
                 tracing::info!(event = "device_revoked", device_id = %device_id);
             }
@@ -473,6 +621,28 @@ impl ServerCore {
                     self.reregister_mdns();
                     tracing::info!(event = "host_name_updated", host_name = %self.config.host_name);
                 }
+            }
+            HostCommand::SetGamepadSlot { client_id, slot } => {
+                match self.registry.set_gamepad_slot(&client_id, slot) {
+                    Ok(()) => {
+                        self.persist_connected_permissions();
+                        for active_slot in &self.active_gamepads {
+                            self.gamepads.reset(*active_slot);
+                        }
+                        self.reconcile_gamepads();
+                        self.broadcast_session_state();
+                        tracing::info!(event = "gamepad_slot_changed", client_id = %client_id, slot);
+                    }
+                    Err(err) => {
+                        tracing::warn!(event = "gamepad_slot_change_failed", client_id = %client_id, slot, error = %err);
+                    }
+                }
+            }
+            HostCommand::RestartGamepadHelper => {
+                self.active_gamepads.clear();
+                self.gamepads.restart();
+                self.reconcile_gamepads();
+                tracing::info!(event = "gamepad_helper_restart_requested");
             }
         }
         self.publish(shared);
@@ -554,9 +724,40 @@ pub fn start_server(
 pub(crate) async fn run_server(
     config: ServerConfig,
     shared: Arc<ServerShared>,
+    commands: mpsc::UnboundedReceiver<HostCommand>,
+    ready: Option<oneshot::Sender<Result<u16, String>>>,
+) -> Result<(), String> {
+    run_server_with(config, shared, commands, ready, None, None).await
+}
+
+pub(crate) async fn run_server_with(
+    config: ServerConfig,
+    shared: Arc<ServerShared>,
     mut commands: mpsc::UnboundedReceiver<HostCommand>,
     mut ready: Option<oneshot::Sender<Result<u16, String>>>,
+    gamepads: Option<Box<dyn GamepadBackend>>,
+    gamepad_events: Option<mpsc::UnboundedReceiver<GamepadEvent>>,
 ) -> Result<(), String> {
+    let (gamepad_event_tx, mut gamepad_event_rx) = match gamepad_events {
+        Some(rx) => (None, rx),
+        None => {
+            let (tx, rx) = mpsc::unbounded_channel();
+            (Some(tx), rx)
+        }
+    };
+    let gamepads: Box<dyn GamepadBackend> = match gamepads {
+        Some(backend) => backend,
+        None => {
+            let tx = gamepad_event_tx
+                .clone()
+                .ok_or_else(|| "gamepad service requires an event channel".to_owned())?;
+            Box::new(GamepadService::start(move |event| {
+                let _ = tx.send(event);
+            }))
+        }
+    };
+    let _keep_gamepad_tx = gamepad_event_tx;
+
     let identity = match load_or_create(&config.identity_dir) {
         Ok(identity) => identity,
         Err(err) => {
@@ -635,6 +836,8 @@ pub(crate) async fn run_server(
         rate_limits: HashMap::new(),
         listen_port,
         media,
+        gamepads,
+        active_gamepads: BTreeSet::new(),
     }));
 
     {
@@ -649,8 +852,18 @@ pub(crate) async fn run_server(
         let _ = tx.send(Ok(listen_port));
     }
 
+    let mut gamepad_events_open = true;
     loop {
         tokio::select! {
+            event = gamepad_event_rx.recv(), if gamepad_events_open => {
+                match event {
+                    Some(event) => {
+                        let mut guard = core.lock().map_err(|_| "server state poisoned".to_owned())?;
+                        guard.handle_gamepad_event(event, &shared);
+                    }
+                    None => gamepad_events_open = false,
+                }
+            }
             accepted = listener.accept() => {
                 match accepted {
                     Ok((stream, addr)) => {
@@ -689,6 +902,11 @@ pub(crate) async fn run_server(
         .and_then(|guard| guard.mdns.as_ref().map(|m| m.daemon.clone()))
     {
         let _ = mdns.shutdown();
+    }
+    if let Ok(guard) = core.lock() {
+        for slot in &guard.active_gamepads {
+            guard.gamepads.reset(*slot);
+        }
     }
     Ok(())
 }
@@ -1124,8 +1342,8 @@ async fn handle_session(
                 capabilities: Some(proto::Capabilities {
                     screen_stream: true,
                     audio_stream: true,
-                    gamepad: false,
-                    max_gamepad_slots: 0,
+                    gamepad: true,
+                    max_gamepad_slots: u32::from(MAX_GAMEPAD_SLOTS),
                     video_codecs: vec!["h264".to_owned()],
                     audio_codecs: vec!["opus".to_owned()],
                 }),
@@ -1241,12 +1459,14 @@ async fn handle_session(
             connected_at_ms: now,
             last_seen_ms: now,
             held_inputs: HeldInputs::default(),
+            input_mode: InputMode::Desktop,
         };
         guard.registry.add_client(session);
         guard
             .clients
             .insert(client_id.clone(), ClientRuntime { tx: tx.clone() });
         guard.trust.update_last_seen(&device_id, now);
+        guard.persist_connected_permissions();
         let _ = guard.trust.save();
         guard.broadcast_session_state();
         if let Some(media) = guard.media.as_ref() {
@@ -1353,6 +1573,31 @@ async fn handle_session(
                     }
                     guard.publish(&shared);
                 }
+                Some(proto::control_envelope::Message::InputModeChange(change)) => {
+                    let mode = match proto::InputMode::try_from(change.mode) {
+                        Ok(proto::InputMode::Gamepad) => InputMode::Gamepad,
+                        _ => InputMode::Desktop,
+                    };
+                    let mut guard = match core.lock() {
+                        Ok(guard) => guard,
+                        Err(_) => break,
+                    };
+                    let _ = guard.registry.heartbeat(&client_id, now_ms());
+                    match guard.registry.set_input_mode(&client_id, mode) {
+                        Ok(released) => {
+                            if !released.is_empty() {
+                                log_released_one(&client_id, &released);
+                            }
+                            guard.reconcile_gamepads();
+                            guard.broadcast_session_state();
+                            guard.publish(&shared);
+                            tracing::info!(event = "input_mode_changed", client_id = %client_id, mode = ?mode);
+                        }
+                        Err(err) => {
+                            tracing::debug!(event = "input_mode_error", client_id = %client_id, error = %err);
+                        }
+                    }
+                }
                 Some(proto::control_envelope::Message::DisconnectNotice(_)) => break,
                 _ => {}
             },
@@ -1376,7 +1621,9 @@ async fn handle_session(
             log_released_one(&session.client_id, &released);
         }
         guard.trust.update_last_seen(&session.device_id, now_ms());
+        guard.persist_connected_permissions();
         let _ = guard.trust.save();
+        guard.reconcile_gamepads();
         guard.broadcast_session_state();
         guard.publish(&shared);
         tracing::info!(event = "client_disconnected", client_id = %client_id, device_id = %session.device_id, address = %addr);
@@ -1463,7 +1710,25 @@ fn handle_input(core: &mut ServerCore, client_id: &str, input: proto::InputMessa
                 tracing::warn!(event = "input_inject_error", client_id = %client_id, error = %err);
             }
         }
-        proto::input_message::Payload::Gamepad(_) => {}
+        proto::input_message::Payload::Gamepad(state) => {
+            if let Some(slot) = core.registry.gamepad_input_slot(client_id) {
+                let axis = |index: usize| state.axes.get(index).copied().unwrap_or(0.0);
+                let input = GamepadState {
+                    buttons: state.buttons,
+                    dpad: state.dpad,
+                    left_x: axis(0),
+                    left_y: axis(1),
+                    right_x: axis(2),
+                    right_y: axis(3),
+                    left_trigger: state.left_trigger,
+                    right_trigger: state.right_trigger,
+                }
+                .clamped();
+                core.gamepads.submit(slot, input);
+            } else {
+                tracing::debug!(event = "input_blocked", client_id = %client_id, kind = "gamepad");
+            }
+        }
     }
 }
 

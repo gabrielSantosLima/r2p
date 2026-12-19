@@ -10,6 +10,7 @@ protocol/r2p/v1/
   pairing.proto  host-approved pairing with a six-digit PIN
   session.proto  handshake, auth challenge, permissions, state and heartbeat
   input.proto    desktop and gamepad input messages
+  gamepad.proto  gamepad rumble feedback and input mode changes
   media.proto    media offer, UDP receiver readiness and adaptive feedback
   control.proto  length-prefixed ControlEnvelope for the TLS/TCP channel
 ```
@@ -70,6 +71,16 @@ prefix followed by a serialized `ControlEnvelope` (maximum 1 MiB).
   and keyboard permissions and single-owner rules, injects the event with
   Windows `SendInput`, and releases held inputs on permission revoke, pause,
   mute, kick, revocation or disconnect.
+- **Gamepad:** `GamepadState` carries `slot`, `axes = [left_x, left_y, right_x,
+  right_y]` in `[-1, 1]` (`+x` right, `+y` down), `buttons` and `dpad`
+  bitmasks, and analog `left_trigger` / `right_trigger` in `[0, 1]`. Button
+  bits are A=1, B=2, X=4, Y=8, LB=16, RB=32, Back=64, Start=128, LS=256,
+  RS=512, Guide=1024; D-pad bits are Up=1, Down=2, Left=4, Right=8. The client
+  sends `InputModeChange` when entering or leaving gamepad mode; mouse and
+  keyboard are blocked while the client is in gamepad mode. The host assigns
+  slots 1–4 after physical controllers, creates the virtual controller when
+  the client enters gamepad mode, forwards rumble in `GamepadRumble`, and
+  releases/removes controllers on mute, pause, revoke or disconnect.
 - **Keepalive:** `Heartbeat` / `HeartbeatAck`; `DisconnectNotice` explains a
   kick, revocation or timeout.
 - **TLS identity:** the host uses a self-signed EC P-256 certificate persisted

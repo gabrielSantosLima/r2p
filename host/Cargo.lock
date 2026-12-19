@@ -3683,6 +3683,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "r2p-gamepad-windows"
+version = "0.1.0"
+dependencies = [
+ "r2p-core",
+ "serde",
+ "serde_json",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "r2p-host"
 version = "0.1.0"
 dependencies = [
@@ -3694,6 +3705,7 @@ dependencies = [
  "p256",
  "prost",
  "r2p-core",
+ "r2p-gamepad-windows",
  "r2p-input-windows",
  "r2p-media-windows",
  "r2p-protocol",

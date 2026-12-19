@@ -19,6 +19,7 @@ p256.workspace = true
 prost.workspace = true
 rand.workspace = true
 r2p-core.workspace = true
+r2p-gamepad-windows.workspace = true
 r2p-input-windows.workspace = true
 r2p-media-windows.workspace = true
 r2p-protocol.workspace = true

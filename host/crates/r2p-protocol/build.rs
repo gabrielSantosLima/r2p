@@ -8,6 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         proto_root.join("r2p/v1/pairing.proto"),
         proto_root.join("r2p/v1/session.proto"),
         proto_root.join("r2p/v1/input.proto"),
+        proto_root.join("r2p/v1/gamepad.proto"),
         proto_root.join("r2p/v1/media.proto"),
         proto_root.join("r2p/v1/control.proto"),
     ];

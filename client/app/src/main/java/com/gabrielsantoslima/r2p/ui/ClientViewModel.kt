@@ -1,6 +1,11 @@
 package com.gabrielsantoslima.r2p.ui
 
 import android.app.Application
+import android.os.Build
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +13,10 @@ import com.gabrielsantoslima.r2p.BuildConfig
 import com.gabrielsantoslima.r2p.R
 import com.gabrielsantoslima.r2p.data.ClientConfig
 import com.gabrielsantoslima.r2p.data.ConfigStore
+import com.gabrielsantoslima.r2p.data.GamepadLayout
+import com.gabrielsantoslima.r2p.data.GamepadProfile
+import com.gabrielsantoslima.r2p.data.GamepadProfileState
+import com.gabrielsantoslima.r2p.data.GamepadProfileStore
 import com.gabrielsantoslima.r2p.data.TrustedHost
 import com.gabrielsantoslima.r2p.data.TrustedHostStore
 import com.gabrielsantoslima.r2p.discovery.DiscoveredHost
@@ -22,7 +31,11 @@ import com.gabrielsantoslima.r2p.net.SessionConnection
 import com.gabrielsantoslima.r2p.net.SessionEnd
 import com.gabrielsantoslima.r2p.protocol.v1.ControlEnvelope
 import com.gabrielsantoslima.r2p.protocol.v1.DeviceInfo
+import com.gabrielsantoslima.r2p.protocol.v1.GamepadRumble
+import com.gabrielsantoslima.r2p.protocol.v1.GamepadState
 import com.gabrielsantoslima.r2p.protocol.v1.InputMessage
+import com.gabrielsantoslima.r2p.protocol.v1.InputMode
+import com.gabrielsantoslima.r2p.protocol.v1.InputModeChange
 import com.gabrielsantoslima.r2p.protocol.v1.KeyEvent
 import com.gabrielsantoslima.r2p.protocol.v1.MediaOffer
 import com.gabrielsantoslima.r2p.protocol.v1.MouseButton
@@ -55,6 +68,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 enum class ClientTab(
     val key: String,
@@ -85,12 +99,8 @@ enum class ClientTab(
         label = "Game",
         iconRes = R.drawable.ic_gamepad,
         stage = "M4",
-        description = "Virtual XInput gamepad mode arrives in M4.",
-        planned = listOf(
-            "Touch gamepad with sticks, buttons, D-pad and triggers",
-            "Per-client virtual XInput slot (P1–P4)",
-            "Layout editor, per-game profiles and rumble",
-        ),
+        description = "Connect to a host and open Game from the session dock to use the virtual XInput gamepad.",
+        planned = emptyList(),
     ),
     Settings(
         key = "settings",
@@ -146,6 +156,17 @@ sealed interface SessionUiState {
     data class Failed(val hostName: String, val message: String) : SessionUiState
 }
 
+data class GamepadSample(
+    val buttons: Int = 0,
+    val dpad: Int = 0,
+    val leftX: Float = 0f,
+    val leftY: Float = 0f,
+    val rightX: Float = 0f,
+    val rightY: Float = 0f,
+    val leftTrigger: Float = 0f,
+    val rightTrigger: Float = 0f,
+)
+
 data class ClientUiState(
     val tab: ClientTab = ClientTab.Hosts,
     val displayName: String = ClientConfig.DEFAULT_DISPLAY_NAME,
@@ -159,16 +180,38 @@ data class ClientUiState(
     val session: SessionUiState = SessionUiState.Disconnected,
     val media: MediaStats = MediaStats(),
     val notice: String? = null,
-)
+    val gamepadProfiles: List<GamepadProfile> = listOf(GamepadProfile.defaultProfile()),
+    val activeGamepadProfileId: String = GamepadProfile.DEFAULT_ID,
+    val gamepadMode: Boolean = false,
+    val gamepadEditingLayout: Boolean = false,
+) {
+    val activeGamepadProfile: GamepadProfile
+        get() = gamepadProfiles.firstOrNull { it.id == activeGamepadProfileId }
+            ?: gamepadProfiles.first()
+}
 
 class ClientViewModel(application: Application) : AndroidViewModel(application) {
     private val store = ConfigStore(File(application.filesDir, "client.properties"))
     private val trustStore = TrustedHostStore(File(application.filesDir, "trusted_hosts.properties"))
+    private val gamepadStore = GamepadProfileStore(File(application.filesDir, "gamepad_profiles.properties"))
     private val identity: DeviceIdentity = AndroidDeviceIdentity(application)
     private val discovery = HostDiscovery(application)
     private val saveMutex = Mutex()
     private val _uiState = MutableStateFlow(ClientUiState(configPath = store.path))
     val uiState: StateFlow<ClientUiState> = _uiState.asStateFlow()
+    private val vibrator: Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            application.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            application.getSystemService(Vibrator::class.java)
+        }
+    }.getOrNull()
+    private var gamepadSendJob: Job? = null
+    @Volatile
+    private var pendingGamepadSample: GamepadSample? = null
+    @Volatile
+    private var lastGamepadSentAt = 0L
 
     private var activePairing: PairingSession? = null
     private var pairingJob: Job? = null
@@ -192,9 +235,11 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
     init {
         viewModelScope.launch {
             val loaded = withContext(Dispatchers.IO) {
-                store.load().map { it to trustStore.load() }
+                store.load().map { config ->
+                    Triple(config, trustStore.load(), gamepadStore.load())
+                }
             }
-            loaded.onSuccess { (config, trustedHosts) ->
+            loaded.onSuccess { (config, trustedHosts, gamepad) ->
                 val tab = ClientTab.entries.firstOrNull { it.key == config.lastTab } ?: ClientTab.Hosts
                 _uiState.update {
                     it.copy(
@@ -202,13 +247,18 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
                         displayName = config.displayName,
                         trustedHosts = trustedHosts,
                         configError = null,
+                        gamepadProfiles = gamepad.profiles,
+                        activeGamepadProfileId = gamepad.activeId,
                     )
                 }
             }.onFailure { error ->
+                val gamepad = gamepadStore.load()
                 _uiState.update {
                     it.copy(
                         configError = error.message ?: "Failed to load configuration",
                         trustedHosts = trustStore.load(),
+                        gamepadProfiles = gamepad.profiles,
+                        activeGamepadProfileId = gamepad.activeId,
                     )
                 }
             }
@@ -534,9 +584,11 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
                                 updateConnectedState { it.copy(latencyMs = latencyMs) }
                             },
                             onMediaOffer = { offer -> handleMediaOffer(offer) },
+                            onRumble = { rumble -> handleGamepadRumble(rumble) },
                         )
                     }
                     currentConnection = null
+                    stopGamepadInternal()
                     stopMediaInternal()
                     currentOffer = null
                     _uiState.update { it.copy(media = MediaStats()) }
@@ -818,6 +870,194 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         sendKey(code, false)
     }
 
+    fun enterGamepadMode() {
+        if (_uiState.value.session !is SessionUiState.Connected) return
+        _uiState.update { it.copy(gamepadMode = true, gamepadEditingLayout = false) }
+        sendInputMode(InputMode.INPUT_MODE_GAMEPAD)
+        AppLog.info("gamepad_mode_entered")
+    }
+
+    fun exitGamepadMode() {
+        sendNeutralGamepad()
+        _uiState.update { it.copy(gamepadMode = false, gamepadEditingLayout = false) }
+        sendInputMode(InputMode.INPUT_MODE_DESKTOP)
+        runCatching { vibrator?.cancel() }
+        AppLog.info("gamepad_mode_exited")
+    }
+
+    fun setGamepadEditingLayout(editing: Boolean) {
+        _uiState.update { it.copy(gamepadEditingLayout = editing) }
+    }
+
+    fun sendGamepadSample(sample: GamepadSample) {
+        if (!_uiState.value.gamepadMode) return
+        pendingGamepadSample = sample
+        val now = SystemClock.elapsedRealtime()
+        val wait = 8L - (now - lastGamepadSentAt)
+        if (wait <= 0L) {
+            flushGamepadSample()
+        } else if (gamepadSendJob?.isActive != true) {
+            gamepadSendJob = viewModelScope.launch {
+                delay(wait)
+                flushGamepadSample()
+            }
+        }
+    }
+
+    private fun flushGamepadSample() {
+        val sample = pendingGamepadSample ?: return
+        pendingGamepadSample = null
+        lastGamepadSentAt = SystemClock.elapsedRealtime()
+        val slot = ownGamepadSlot()
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setGamepad(
+                    GamepadState.newBuilder()
+                        .setSlot(slot)
+                        .addAllAxes(listOf(sample.leftX, sample.leftY, sample.rightX, sample.rightY))
+                        .setButtons(sample.buttons)
+                        .setDpad(sample.dpad)
+                        .setLeftTrigger(sample.leftTrigger)
+                        .setRightTrigger(sample.rightTrigger),
+                )
+                .build(),
+        )
+    }
+
+    private fun sendNeutralGamepad() {
+        gamepadSendJob?.cancel()
+        gamepadSendJob = null
+        pendingGamepadSample = null
+        if (currentConnection == null) return
+        val slot = ownGamepadSlot()
+        sendInputMessage(
+            InputMessage.newBuilder()
+                .setSequence(nextInputSequence())
+                .setGamepad(
+                    GamepadState.newBuilder()
+                        .setSlot(slot)
+                        .addAllAxes(listOf(0f, 0f, 0f, 0f))
+                        .setButtons(0)
+                        .setDpad(0)
+                        .setLeftTrigger(0f)
+                        .setRightTrigger(0f),
+                )
+                .build(),
+        )
+    }
+
+    private fun ownGamepadSlot(): Int {
+        val connected = _uiState.value.session as? SessionUiState.Connected ?: return 0
+        return connected.state.permissions.gamepadSlot
+    }
+
+    private fun sendInputMode(mode: InputMode) {
+        val connection = currentConnection ?: return
+        val envelope = ControlEnvelope.newBuilder()
+            .setInputModeChange(InputModeChange.newBuilder().setMode(mode))
+            .build()
+        viewModelScope.launch(Dispatchers.IO) {
+            connection.sendEnvelope(envelope)
+        }
+    }
+
+    private fun handleGamepadRumble(rumble: GamepadRumble) {
+        val state = _uiState.value
+        if (!state.gamepadMode) return
+        val ownSlot = ownGamepadSlot()
+        if (rumble.slot != 0 && ownSlot != 0 && rumble.slot != ownSlot) return
+        if (!state.activeGamepadProfile.vibration) return
+        val vibrator = vibrator ?: return
+        val amplitude = maxOf(rumble.leftMotor, rumble.rightMotor).coerceIn(0f, 1f)
+        if (amplitude <= 0.02f) {
+            runCatching { vibrator.cancel() }
+            return
+        }
+        val duration = rumble.durationMs.takeIf { it > 0 }?.coerceIn(60, 600)?.toLong() ?: 200L
+        val strength = (amplitude * 255f).roundToInt().coerceIn(1, 255)
+        runCatching {
+            vibrator.vibrate(VibrationEffect.createOneShot(duration, strength))
+        }
+    }
+
+    private fun stopGamepadInternal() {
+        gamepadSendJob?.cancel()
+        gamepadSendJob = null
+        pendingGamepadSample = null
+        runCatching { vibrator?.cancel() }
+        _uiState.update { it.copy(gamepadMode = false, gamepadEditingLayout = false) }
+    }
+
+    fun selectGamepadProfile(id: String) {
+        val state = _uiState.value
+        if (state.gamepadProfiles.none { it.id == id }) return
+        _uiState.update { it.copy(activeGamepadProfileId = id) }
+        persistGamepad(state.gamepadProfiles, id)
+    }
+
+    fun createGamepadProfile(name: String) {
+        val state = _uiState.value
+        val label = name.trim().ifBlank { "Profile ${state.gamepadProfiles.size + 1}" }
+        val base = state.activeGamepadProfile
+        val id = "p${System.currentTimeMillis()}"
+        val profile = base.copy(id = id, name = label)
+        val profiles = state.gamepadProfiles + profile
+        _uiState.update {
+            it.copy(gamepadProfiles = profiles, activeGamepadProfileId = id)
+        }
+        persistGamepad(profiles, id)
+    }
+
+    fun deleteGamepadProfile(id: String) {
+        val state = _uiState.value
+        if (state.gamepadProfiles.size <= 1) return
+        val remaining = state.gamepadProfiles.filterNot { it.id == id }
+        val activeId = if (state.activeGamepadProfileId == id) {
+            remaining.first().id
+        } else {
+            state.activeGamepadProfileId
+        }
+        _uiState.update {
+            it.copy(gamepadProfiles = remaining, activeGamepadProfileId = activeId)
+        }
+        persistGamepad(remaining, activeId)
+    }
+
+    fun updateGamepadProfile(transform: (GamepadProfile) -> GamepadProfile) {
+        val state = _uiState.value
+        val activeId = state.activeGamepadProfileId
+        val profiles = state.gamepadProfiles.map { profile ->
+            if (profile.id == activeId) transform(profile).clamped() else profile
+        }
+        _uiState.update { it.copy(gamepadProfiles = profiles) }
+        persistGamepad(profiles, activeId)
+    }
+
+    fun updateGamepadLayout(layout: GamepadLayout) {
+        updateGamepadProfile { it.copy(layout = layout.clamped()) }
+    }
+
+    fun resetGamepadLayout() {
+        updateGamepadProfile { it.copy(layout = GamepadLayout()) }
+    }
+
+    private fun persistGamepad(profiles: List<GamepadProfile>, activeId: String) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                saveMutex.withLock {
+                    gamepadStore.save(GamepadProfileState(profiles, activeId))
+                }
+            }
+            result.onFailure { error ->
+                AppLog.error("gamepad_profiles_persist_failed", "error" to error.message)
+                _uiState.update {
+                    it.copy(notice = error.message ?: "Failed to save gamepad profile")
+                }
+            }
+        }
+    }
+
     private fun deviceInfo(): DeviceInfo = DeviceInfo.newBuilder()
         .setDeviceId(identity.deviceId)
         .setDisplayName(_uiState.value.displayName.ifBlank { ClientConfig.DEFAULT_DISPLAY_NAME })
@@ -866,6 +1106,7 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         currentConnection = null
         sessionJob?.cancel()
         sessionJob = null
+        stopGamepadInternal()
         stopMediaInternal()
         currentOffer = null
         inputChannel?.close()

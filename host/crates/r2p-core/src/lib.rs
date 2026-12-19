@@ -3,6 +3,7 @@
 
 pub mod config;
 pub mod error;
+pub mod gamepad;
 pub mod logging;
 pub mod pairing;
 pub mod paths;
