@@ -22,13 +22,13 @@ Norte is the official design system for r2p: a local-network remote control prod
 - **Personality:** dependable instrument, not a toy. Quiet confidence, precise numbers and obvious next actions.
 - **Imagery:** no stock photography, illustrations or decorative gradients inside product surfaces. The stream viewport is the visual center; the host panel uses quiet technical detail.
 - **Iconography:** Windows design system icons from the **Segoe Fluent Icons** font, with **Segoe MDL2 Assets** as the Windows 10 fallback, as documented in the Microsoft Learn Windows design guidance. Use the recommended icon sizes (16, 20, 24, 32, 40, 48, 64 px); Norte uses 16 px in dense controls and 20 px in headers, alerts and overlay actions.
-- **Logo usage:** the r2p mark is a compact rounded tile with a monitor glyph in the accent color. Keep clear space around it; do not recolor it outside the accent token pair.
+- **Logo usage:** the r2p mark is a halftone dotted globe. Use [`assets/logo.svg`](../../assets/logo.svg) on light backgrounds, [`assets/logo-dark.svg`](../../assets/logo-dark.svg) on dark backgrounds, [`assets/logo-mono.svg`](../../assets/logo-mono.svg) for single-color contexts, and [`assets/favicon.svg`](../../assets/favicon.svg) for 16–64 px tiles. Keep clear space around it; do not recolor it outside the accent token pair.
 
 ### Icon set in the preview
 
 | Purpose | Fluent Icons name | Unicode | Notes |
 | --- | --- | --- | --- |
-| Host / monitor | TVMonitor | `E7F4` | Host cards, brand mark, host navigation |
+| Host / monitor | TVMonitor | `E7F4` | Host cards, host navigation |
 | Client / phone | CellPhone | `E8EA` | Connected clients |
 | Gamepad / game mode | Game | `E7FC` | Mode switches, slots, gamepad controls |
 | Mouse | Mouse | `E962` | Permission toggles |
@@ -376,6 +376,7 @@ Use the Windows icon font on Windows (`egui::FontFamily::Name("Segoe Fluent Icon
 | Date | Change | Owner |
 | --- | --- | --- |
 | 2026-12-19 | Initial Norte design system selected (V1); preview updated to the single official direction and Windows Fluent icon glyphs applied. | `@gabrielSantosLima` |
+| 2026-12-19 | Adopted the halftone globe logo assets (light, dark, mono, favicon) and documented their usage. | `@gabrielSantosLima` |
 
 ## Ownership
 
