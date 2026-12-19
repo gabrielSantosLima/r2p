@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>r2p · Norte design system</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Skip to content</a>
+
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="r2p design preview">
+      <span class="brand-mark" aria-hidden="true">
+        <span class="win-icon" aria-hidden="true">&#xE7F4;</span>
+      </span>
+      <span class="brand-text">r2p <span class="brand-sub">sistemas aplicados</span></span>
+    </a>
+
+    <div class="topbar-right">
+      <span class="badge badge-success">Official system · Norte</span>
+      <span class="badge badge-neutral">Dark only</span>
+    </div>
+  </header>
+
+  <main id="conteudo" class="page">
+    <section id="top" class="hero panel" aria-labelledby="hero-title">
+      <p class="eyebrow">r2p · host Windows + client Android · rede local</p>
+      <h1 id="hero-title">Norte: direct clarity for controlling your PC from your phone.</h1>
+      <p class="lede">The official r2p system applied to the final screens for discovery, pairing, desktop session, touch gamepad and host panel. Neutral surfaces, precise blue, subtle depth and focus always visible.</p>
+      <div class="hero-chips" aria-label="Project context">
+        <span class="badge badge-neutral">Personal/technical use</span>
+        <span class="badge badge-neutral">Dark only</span>
+        <span class="badge badge-neutral">Android + host Windows</span>
+        <span class="badge badge-neutral">No existing brand</span>
+      </div>
+    </section>
+
+    <section class="direction-panel panel" aria-live="polite" aria-labelledby="direction-title">
+      <div class="direction-heading">
+        <p class="eyebrow">Official system</p>
+        <h2 id="direction-title"><span id="meta-name">Norte</span></h2>
+        <p id="meta-concept" class="lede compact"></p>
+      </div>
+      <dl class="meta-grid">
+        <div><dt>Signature</dt><dd id="meta-signature"></dd></div>
+        <div><dt>Palette</dt><dd id="meta-palette"></dd></div>
+        <div><dt>Typography</dt><dd id="meta-type"></dd></div>
+        <div><dt>Shape</dt><dd id="meta-shape"></dd></div>
+        <div><dt>Motion</dt><dd id="meta-motion"></dd></div>
+        <div class="meta-risk"><dt>Risk</dt><dd id="meta-risk"></dd></div>
+      </dl>
+    </section>
+
+    <section id="product-preview" class="section" aria-labelledby="product-title">
+      <div class="section-head">
+        <p class="eyebrow">Applied product</p>
+        <h2 id="product-title">Final screens: Android client and Windows host</h2>
+        <p>The same tokens and components appear on mobile and desktop: host discovery, stream with overlay, touch gamepad and permissions panel.</p>
+      </div>
+
+      <div class="device-row">
+        <article class="device-card">
+          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Host discovery</span></div>
+          <div class="phone-frame">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <div class="phone-screen">
+              <div class="phone-status"><span>r2p</span><span class="mono">LAN · 5 GHz</span></div>
+              <header class="mobile-header">
+                <div><p class="eyebrow">Local network</p><h3>Hosts</h3></div>
+                <button type="button" class="icon-btn" aria-label="Add host"><span class="win-icon" aria-hidden="true">&#xE710;</span></button>
+              </header>
+              <div class="mobile-search"><span class="win-icon" aria-hidden="true">&#xE701;</span><span>2 hosts encontrados</span></div>
+              <div class="mobile-host-list">
+                <button type="button" class="mobile-host is-selected">
+                  <span class="mobile-host-icon"><span class="win-icon" aria-hidden="true">&#xE7F4;</span></span>
+                  <span class="mobile-host-main"><strong>DESKTOP-R2P</strong><span>Windows 11 · 192.168.1.8</span></span>
+                  <span class="badge badge-success">Paired</span>
+                  <span class="mobile-host-meta mono">RTT 3,4 ms</span>
+                </button>
+                <button type="button" class="mobile-host">
+                  <span class="mobile-host-icon"><span class="win-icon" aria-hidden="true">&#xE7F4;</span></span>
+                  <span class="mobile-host-main"><strong>NOTE-R2P</strong><span>Windows 11 · 192.168.1.21</span></span>
+                  <span class="badge badge-warning">Waiting</span>
+                  <span class="mobile-host-meta mono">no PIN</span>
+                </button>
+                <button type="button" class="mobile-host add-host">
+                  <span class="mobile-host-icon"><span class="win-icon" aria-hidden="true">&#xE710;</span></span>
+                  <span class="mobile-host-main"><strong>Add by IP</strong><span>Manual IP or mDNS discovery</span></span>
+                </button>
+              </div>
+              <nav class="mobile-tabs" aria-label="Client navigation">
+                <a class="is-active" href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE7F4;</span><span>Hosts</span></a>
+                <a href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE768;</span><span>Session</span></a>
+                <a href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE7FC;</span><span>Game</span></a>
+                <a href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE713;</span><span>Settings</span></a>
+              </nav>
+            </div>
+          </div>
+        </article>
+
+        <article class="device-card">
+          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Desktop session + stream</span></div>
+          <div class="phone-frame">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <div class="phone-screen stream-screen">
+              <div class="stream-surface" aria-hidden="true">
+                <div class="stream-grid"></div>
+                <span>DESKTOP-R2P</span>
+              </div>
+              <div class="stream-topbar">
+                <button type="button" class="overlay-btn" aria-label="Menu"><span class="win-icon" aria-hidden="true">&#xE76B;</span></button>
+                <div class="stream-pills">
+                  <span class="stream-pill mono">RTT 3,4 ms</span>
+                  <span class="stream-pill mono">1080p60</span>
+                </div>
+                <button type="button" class="overlay-btn danger" aria-label="Disconnect"><span class="win-icon" aria-hidden="true">&#xE72E;</span></button>
+              </div>
+              <div class="stream-toast"><span class="win-icon" aria-hidden="true">&#xE7BA;</span><span>Stable network · decode 18.7 ms</span></div>
+              <div class="stream-controls">
+                <div class="trackpad-zone">
+                  <span class="trackpad-hint">Trackpad · drag to move</span>
+                  <div class="trackpad-dots" aria-hidden="true"></div>
+                </div>
+                <div class="stream-control-row">
+                  <button type="button" class="stream-key">Left click</button>
+                  <button type="button" class="stream-key">Right click</button>
+                  <button type="button" class="stream-key"><span class="win-icon" aria-hidden="true">&#xE765;</span>Keyboard</button>
+                  <button type="button" class="stream-key primary"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>Game</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="device-card">
+          <div class="device-label"><span class="badge badge-neutral">Android client</span><span class="helper">Game mode · gamepad P1</span></div>
+          <div class="phone-frame">
+            <div class="phone-notch" aria-hidden="true"></div>
+            <div class="phone-screen gamepad-screen">
+              <div class="stream-surface gamepad-bg" aria-hidden="true">
+                <div class="stream-grid"></div>
+              </div>
+              <div class="gamepad-top">
+                <span class="badge badge-success">P1 · John</span>
+                <span class="stream-pill mono">RTT 3,4 ms</span>
+                <button type="button" class="overlay-btn" aria-label="Editar layout"><span class="win-icon" aria-hidden="true">&#xE713;</span></button>
+              </div>
+              <div class="gamepad-layer" aria-label="Gamepad controls">
+                <div class="pad-triggers"><span class="pad-trigger">L2</span><span class="pad-trigger">R2</span></div>
+                <div class="pad-left">
+                  <div class="pad-stick" aria-hidden="true"><span></span></div>
+                  <div class="pad-dpad" aria-hidden="true"></div>
+                </div>
+                <div class="pad-center">
+                  <button type="button" class="pad-mini">SELECT</button>
+                  <button type="button" class="pad-mini">START</button>
+                </div>
+                <div class="pad-right">
+                  <div class="pad-face" aria-label="ABXY buttons">
+                    <span class="face y">Y</span>
+                    <span class="face x">X</span>
+                    <span class="face b">B</span>
+                    <span class="face a">A</span>
+                  </div>
+                  <div class="pad-stick" aria-hidden="true"><span></span></div>
+                </div>
+              </div>
+              <div class="gamepad-footer">
+                <span class="badge badge-neutral">Slot P1</span>
+                <span class="helper">Remote keyboard/mouse disabled</span>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="host-window card">
+        <div class="window-bar">
+          <div class="window-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+          <span class="window-title">r2p host · DESKTOP-R2P</span>
+          <span class="badge badge-success">HIDMaestro helper ready</span>
+        </div>
+        <div class="host-shell">
+          <aside class="host-sidebar" aria-label="Host navigation">
+            <div class="host-brand"><span class="brand-mark small" aria-hidden="true">r</span><span>r2p host</span></div>
+            <a class="host-nav is-active" href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE7F4;</span>Session</a>
+            <a class="host-nav" href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE8EA;</span>Connected <span class="nav-count">2</span></a>
+            <a class="host-nav" href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>Slots</a>
+            <a class="host-nav" href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE701;</span>Telemetry</a>
+            <a class="host-nav" href="#product-preview"><span class="win-icon" aria-hidden="true">&#xE713;</span>Settings</a>
+            <div class="host-sidebar-footer">
+              <span class="nav-status"><span class="status-dot" aria-hidden="true"></span> Online · LAN</span>
+              <button type="button" class="btn btn-secondary small"><span class="win-icon" aria-hidden="true">&#xE769;</span>Pause inputs</button>
+            </div>
+          </aside>
+
+          <div class="host-main">
+            <header class="host-header">
+              <div>
+                <p class="eyebrow">Host ativo</p>
+                <h3>DESKTOP-R2P</h3>
+                <p class="helper">Windows 11 · 192.168.1.8 · Paired</p>
+              </div>
+              <div class="inline-actions">
+                <button type="button" class="btn btn-secondary"><span class="win-icon" aria-hidden="true">&#xE710;</span>Add by IP</button>
+                <button type="button" class="btn btn-primary"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>Start game mode</button>
+              </div>
+            </header>
+
+            <div class="host-grid-2">
+              <section class="panel inset" aria-labelledby="host-clients-title">
+                <div class="panel-head">
+                  <h4 id="host-clients-title">Connected clients</h4>
+                  <span class="badge badge-neutral">2 clients</span>
+                </div>
+                <ul class="host-client-list">
+                  <li class="host-client">
+                    <span class="avatar" aria-hidden="true">JP</span>
+                    <span class="client-meta"><strong>John</strong><span>Pixel 9 · Gamepad P1</span></span>
+                    <span class="perm-toggle-group" aria-label="Permissions de John">
+                      <button type="button" class="perm-toggle is-on" title="Gamepad active"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>G</button>
+                      <button type="button" class="perm-toggle" title="Mouse blocked"><span class="win-icon" aria-hidden="true">&#xE962;</span>M</button>
+                      <button type="button" class="perm-toggle" title="Keyboard bloqueado"><span class="win-icon" aria-hidden="true">&#xE765;</span>K</button>
+                    </span>
+                    <button type="button" class="btn btn-ghost small">Mutar</button>
+                  </li>
+                  <li class="host-client">
+                    <span class="avatar" aria-hidden="true">AN</span>
+                    <span class="client-meta"><strong>Ana</strong><span>Tablet · Desktop</span></span>
+                    <span class="perm-toggle-group" aria-label="Ana's permissions">
+                      <button type="button" class="perm-toggle" title="Gamepad blocked"><span class="win-icon" aria-hidden="true">&#xE7FC;</span>G</button>
+                      <button type="button" class="perm-toggle is-on" title="Mouse allowed"><span class="win-icon" aria-hidden="true">&#xE962;</span>M</button>
+                      <button type="button" class="perm-toggle" title="Keyboard bloqueado"><span class="win-icon" aria-hidden="true">&#xE765;</span>K</button>
+                    </span>
+                    <button type="button" class="btn btn-ghost small">Mutar</button>
+                  </li>
+                </ul>
+                <p class="helper">G gamepad · M mouse · K keyboard. Green means allowed; gray means blocked.</p>
+              </section>
+
+              <section class="panel inset" aria-labelledby="host-pairing-title">
+                <div class="panel-head">
+                  <h4 id="host-pairing-title">Approve connection</h4>
+                  <span class="badge badge-warning">Waiting PIN</span>
+                </div>
+                <p class="helper">Ask the user to type the PIN on the client. The PIN expires in 2 minutes.</p>
+                <div class="pin-box">
+                  <span class="pin-label">Pairing PIN</span>
+                  <strong class="pin-display">482 913</strong>
+                </div>
+                <div class="inline-actions">
+                  <button type="button" class="btn btn-primary"><span class="win-icon" aria-hidden="true">&#xE73E;</span>Approve device</button>
+                  <button type="button" class="btn btn-ghost">Reject</button>
+                </div>
+              </section>
+            </div>
+
+            <div class="host-grid-2">
+              <section class="panel inset" aria-labelledby="host-slots-title">
+                <div class="panel-head">
+                  <h4 id="host-slots-title">Gamepad slots</h4>
+                  <span class="badge badge-neutral">XInput · 4 slots</span>
+                </div>
+                <div class="slot-grid">
+                  <div class="slot is-assigned"><span>P1</span><strong>John</strong></div>
+                  <div class="slot is-assigned"><span>P2</span><strong>Ana</strong></div>
+                  <div class="slot"><span>P3</span><strong>livre</strong></div>
+                  <div class="slot"><span>P4</span><strong>livre</strong></div>
+                </div>
+                <p class="helper">Host physical controllers take the first slots; clients fill the next slots in connection order.</p>
+              </section>
+
+              <section class="panel inset" aria-labelledby="host-telemetry-title">
+                <div class="panel-head">
+                  <h4 id="host-telemetry-title">Session telemetry</h4>
+                  <span class="badge badge-success">Stable</span>
+                </div>
+                <div class="telemetry-grid">
+                  <div class="metric"><span>RTT</span><strong>3,4 ms</strong></div>
+                  <div class="metric"><span>Bitrate</span><strong>8,1 Mbps</strong></div>
+                  <div class="metric"><span>Decode</span><strong>18,7 ms</strong></div>
+                  <div class="metric"><span>FPS</span><strong>59,5</strong></div>
+                </div>
+                <div class="alert alert-warning compact" role="status">
+                  <span class="win-icon" aria-hidden="true">&#xE7BA;</span>
+                  <span>2% packet loss detected; bitrate adjusted to 6.5 Mbps.</span>
+                </div>
+              </section>
+            </div>
+
+            <div class="alert alert-info" role="status">
+              <span class="win-icon" aria-hidden="true">&#xE72E;</span>
+              <strong>HIDMaestro on demand.</strong>
+              <span>Entering game mode starts the elevated helper via UAC; it exits when game mode ends.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="foundations" class="section" aria-labelledby="foundations-title">
+      <div class="section-head">
+        <p class="eyebrow">Foundations</p>
+        <h2 id="foundations-title">System tokens</h2>
+        <p>Color, typography, spacing, radius, border and shadow tokens that power every screen above.</p>
+      </div>
+
+      <div class="panel">
+        <h3>Colors</h3>
+        <div id="color-swatches" class="swatch-grid"></div>
+      </div>
+
+      <div class="panel">
+        <h3>Type scale</h3>
+        <div class="type-samples">
+          <div class="type-row"><span class="type-label">display · 40 / 1.1 / 700</span><span class="type-display">Local control, no cloud.</span></div>
+          <div class="type-row"><span class="type-label">heading · 28 / 1.2 / 700</span><span class="type-heading">Hosts on the local network</span></div>
+          <div class="type-row"><span class="type-label">body · 15 / 1.5 / 400</span><span class="type-body">Connect your phone to the PC over the local network and choose desktop or gamepad.</span></div>
+          <div class="type-row"><span class="type-label">caption · 12 / 1.4 / 500</span><span class="type-caption">RTT 3,4 ms · 1080p60 · 8,1 Mbps</span></div>
+          <div class="type-row"><span class="type-label">code · 12 / 1.55 / 500</span><code class="type-code">r2p://192.168.1.8:47001</code></div>
+        </div>
+      </div>
+
+      <div class="spec-grid">
+        <div class="spec-card panel">
+          <h3>Spacing</h3>
+          <div class="space-samples" aria-label="Spacing samples">
+            <span class="space-sample s1"></span>
+            <span class="space-sample s2"></span>
+            <span class="space-sample s3"></span>
+            <span class="space-sample s4"></span>
+            <span class="space-sample s5"></span>
+            <span class="space-sample s6"></span>
+          </div>
+          <p class="helper">4 px base unit, using the Norte scale.</p>
+        </div>
+        <div class="spec-card panel">
+          <h3>Radius</h3>
+          <div class="shape-samples">
+            <span class="shape-sample radius-sm">sm</span>
+            <span class="shape-sample radius-md">md</span>
+            <span class="shape-sample radius-lg">lg</span>
+            <span class="shape-sample radius-pill">pill</span>
+          </div>
+        </div>
+        <div class="spec-card panel">
+          <h3>Border</h3>
+          <div class="shape-samples">
+            <span class="shape-sample border-sample">1×</span>
+            <span class="shape-sample border-strong">forte</span>
+          </div>
+        </div>
+        <div class="spec-card panel">
+          <h3>Shadow</h3>
+          <div class="shape-samples">
+            <span class="shape-sample shadow-sm">sm</span>
+            <span class="shape-sample shadow-md">md</span>
+            <span class="shape-sample shadow-focus">foco</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="components" class="section" aria-labelledby="components-title">
+      <div class="section-head">
+        <p class="eyebrow">Components</p>
+        <h2 id="components-title">Buttons, inputs and states</h2>
+        <p>Default, hover, active, focus-visible, disabled and loading states; touch targets at least 44 px.</p>
+      </div>
+
+      <div class="panel">
+        <h3>Buttons</h3>
+        <div class="button-grid">
+          <button type="button" class="btn btn-primary"><span class="win-icon" aria-hidden="true">&#xE73E;</span>Approve connection</button>
+          <button type="button" class="btn btn-secondary"><span class="win-icon" aria-hidden="true">&#xE710;</span>Add host</button>
+          <button type="button" class="btn btn-ghost">Cancel</button>
+          <button type="button" class="btn btn-destructive">Disconnect cliente</button>
+          <button type="button" class="btn btn-primary" disabled>Waiting PIN</button>
+          <button type="button" class="btn btn-secondary btn-loading" aria-busy="true"><span class="spinner" aria-hidden="true"></span>Connecting…</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Inputs</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label for="device-name">Device name</label>
+            <input id="device-name" class="input" type="text" value="Pixel 9" autocomplete="off">
+            <span class="helper">The host shows this name in the connected clients list.</span>
+          </div>
+          <div class="field">
+            <label for="input-mode">Input mode</label>
+            <select id="input-mode" class="select">
+              <option>Desktop (mouse/keyboard)</option>
+              <option>Gamepad (P1)</option>
+              <option>Gamepad (P2)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pin-error">Pairing PIN</label>
+            <input id="pin-error" class="input" type="text" value="000 000" aria-invalid="true" aria-describedby="pin-error-text">
+            <span id="pin-error-text" class="error-text">Incorrect PIN. Try again.</span>
+          </div>
+          <div class="field">
+            <label for="focus-demo">Focus state (demo)</label>
+            <input id="focus-demo" class="input demo-focus" type="text" value="192.168.1.8">
+            <span class="helper">Use Tab to navigate; the focus ring uses the system focus token.</span>
+          </div>
+          <div class="field">
+            <span class="label">Permissions</span>
+            <label class="checkbox-row"><input type="checkbox" checked> Remember trusted device</label>
+            <label class="checkbox-row"><input type="checkbox"> Allow mouse and keyboard</label>
+          </div>
+          <fieldset class="field fieldset">
+            <legend class="label">Mouse/keyboard policy</legend>
+            <label class="radio-row"><input type="radio" name="ownership" checked> One owner at a time</label>
+            <label class="radio-row"><input type="radio" name="ownership"> Host assigns manually</label>
+          </fieldset>
+        </div>
+      </div>
+    </section>
+
+    <section id="surfaces" class="section" aria-labelledby="surfaces-title">
+      <div class="section-head">
+        <p class="eyebrow">Surfaces</p>
+        <h2 id="surfaces-title">Cards, alerts, badges, table and code</h2>
+        <p>Hierarchical surfaces for the dark theme. The system is dark-only by project decision; light surfaces are not part of this preview.</p>
+      </div>
+
+      <div class="surface-grid">
+        <article class="card surface-demo">
+          <span class="badge badge-success">Paired</span>
+          <h3>DESKTOP-R2P</h3>
+          <p class="helper">Windows 11 · 192.168.1.8 · 1 active session</p>
+          <div class="inline-actions">
+            <button type="button" class="btn btn-primary">Conectar</button>
+            <button type="button" class="btn btn-ghost">Detalhes</button>
+          </div>
+        </article>
+        <article class="panel surface-demo">
+          <h3>Session panel</h3>
+          <p class="helper">Game mode with 2 connected clients; P1 and P2 assigned.</p>
+          <div class="badge-row">
+            <span class="badge badge-neutral">Desktop</span>
+            <span class="badge badge-success">P1 · John</span>
+            <span class="badge badge-info">P2 · Ana</span>
+            <span class="badge badge-danger">Blocked</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="alert-stack">
+        <div class="alert alert-success" role="status"><span class="win-icon" aria-hidden="true">&#xE73E;</span><strong>Trusted device saved.</strong><span>Next connection does not require a PIN.</span></div>
+        <div class="alert alert-warning" role="status"><span class="win-icon" aria-hidden="true">&#xE7BA;</span><strong>Unstable local network.</strong><span>2% packet loss detected; bitrate reduced to 6.5 Mbps.</span></div>
+        <div class="alert alert-danger" role="alert"><span class="win-icon" aria-hidden="true">&#xE72E;</span><strong>PIN expired.</strong><span>Generate a new PIN to continue pairing.</span></div>
+        <div class="alert alert-info" role="status"><span class="win-icon" aria-hidden="true">&#xE72E;</span><strong>HIDMaestro on demand.</strong><span>Entering game mode starts the elevated helper via UAC.</span></div>
+      </div>
+
+      <div class="panel">
+        <h3>Connected clients</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Client</th>
+                <th scope="col">Device</th>
+                <th scope="col">Mode</th>
+                <th scope="col">Permissions</th>
+                <th scope="col">Latency</th>
+                <th scope="col">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>John</td>
+                <td>Pixel 9 · Android 17</td>
+                <td>Gamepad P1</td>
+                <td><span class="badge badge-success">Gamepad</span> <span class="badge badge-neutral">Mouse off</span></td>
+                <td class="mono">3,4 ms</td>
+                <td><button type="button" class="btn btn-ghost small">Manage</button></td>
+              </tr>
+              <tr>
+                <td>Ana</td>
+                <td>Tablet · Android 16</td>
+                <td>Desktop</td>
+                <td><span class="badge badge-info">Mouse</span> <span class="badge badge-neutral">Keyboard off</span></td>
+                <td class="mono">5,1 ms</td>
+                <td><button type="button" class="btn btn-ghost small">Manage</button></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
+          <h3>CSS tokens (active system)</h3>
+          <button type="button" class="btn btn-secondary small" id="copy-tokens"><span class="win-icon" aria-hidden="true">&#xE8C8;</span>Copy tokens</button>
+        </div>
+        <div class="code-block">
+          <div class="code-head"><span>tokens.css</span><span id="copy-status" role="status" aria-live="polite"></span></div>
+          <pre><code id="token-code"></code></pre>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Surface hierarchy</h3>
+        <div class="surface-stack">
+          <div class="surface-sample surface-base"><span>base</span><code>--color-bg</code></div>
+          <div class="surface-sample surface-surface"><span>surface</span><code>--color-surface</code></div>
+          <div class="surface-sample surface-raised"><span>raised</span><code>--color-surface-raised</code></div>
+          <div class="surface-sample surface-overlay"><span>overlay</span><code>--color-surface-overlay</code></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <p>r2p design system · Norte · static preview, no external dependencies · dark only by project decision.</p>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
