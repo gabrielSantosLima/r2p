@@ -40,7 +40,7 @@
       "other",
       "known-issues"
     ],
-    "attachArtifacts": false
+    "attachArtifacts": true
   },
   "deploy": {
     "target": "none",

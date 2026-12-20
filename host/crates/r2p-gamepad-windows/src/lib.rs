@@ -844,6 +844,8 @@ fn resolve_helper_path() -> Result<PathBuf, String> {
     if let Some(dir) = &exe_dir {
         candidates.push(dir.join("r2p-gamepad.dll"));
         candidates.push(dir.join("r2p-gamepad.exe"));
+        candidates.push(dir.join("gamepad").join("r2p-gamepad.dll"));
+        candidates.push(dir.join("gamepad").join("r2p-gamepad.exe"));
         if let Some(target_dir) = dir.parent() {
             candidates.push(target_dir.join("gamepad-helper").join("r2p-gamepad.dll"));
             candidates.push(target_dir.join("gamepad-helper").join("r2p-gamepad.exe"));

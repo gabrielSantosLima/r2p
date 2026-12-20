@@ -18,6 +18,9 @@ plugins {
 
 val protoc = configurations.create("protoc")
 
+val appVersionName = providers.gradleProperty("r2pVersionName").orElse("0.1.0").get()
+val appVersionCode = providers.gradleProperty("r2pVersionCode").orElse("1").get().toInt()
+
 abstract class GenerateProtoTask @Inject constructor(
     private val execOperations: ExecOperations,
 ) : DefaultTask() {
@@ -37,6 +40,13 @@ abstract class GenerateProtoTask @Inject constructor(
         val output = outputDir.get().asFile
         output.mkdirs()
 
+        val isWindows = System.getProperty("os.name").lowercase().contains("win")
+        val source = File(protocExecutable.get())
+        val protocBinary = File(output.parentFile, "protoc-bin/${if (isWindows) "protoc.exe" else "protoc"}")
+        protocBinary.parentFile.mkdirs()
+        source.copyTo(protocBinary, overwrite = true)
+        protocBinary.setExecutable(true)
+
         val protos = listOf(
             "r2p/v1/common.proto",
             "r2p/v1/pairing.proto",
@@ -48,7 +58,7 @@ abstract class GenerateProtoTask @Inject constructor(
         ).map { File(root, it) }
 
         execOperations.exec {
-            executable = protocExecutable.get()
+            executable = protocBinary.absolutePath
             args("--proto_path=${root.absolutePath}", "--java_out=lite:${output.absolutePath}")
             args(protos.map { it.absolutePath })
         }
@@ -69,13 +79,35 @@ android {
         applicationId = "com.gabrielsantoslima.r2p"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    val releaseKeystore = System.getenv("R2P_ANDROID_KEYSTORE")
+    val releaseStorePassword = System.getenv("R2P_ANDROID_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("R2P_ANDROID_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("R2P_ANDROID_KEY_PASSWORD")
+    val hasReleaseSigning = !releaseKeystore.isNullOrBlank() &&
+        File(releaseKeystore).isFile &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = File(releaseKeystore!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -110,8 +142,14 @@ androidComponents {
     }
 }
 
+val protocClassifier = when {
+    System.getProperty("os.name").lowercase().contains("win") -> "windows-x86_64"
+    System.getProperty("os.name").lowercase().contains("mac") -> "osx-x86_64"
+    else -> "linux-x86_64"
+}
+
 dependencies {
-    protoc("com.google.protobuf:protoc:${libs.versions.protobuf.get()}:windows-x86_64@exe")
+    protoc("com.google.protobuf:protoc:${libs.versions.protobuf.get()}:$protocClassifier@exe")
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
