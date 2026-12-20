@@ -19,59 +19,34 @@ an Android client written in Kotlin. It is designed to let a phone discover a PC
 on the same network, pair with it, stream the primary display and system audio,
 and control the desktop or act as a virtual gamepad.
 
-> **Status:** gamepad milestone (M4). Local-network discovery, PIN pairing,
-> trusted-device reconnects, encrypted multi-client sessions, host-side
-> permission controls, Windows desktop input injection, screen and system-audio
-> streaming, the Android immersive session UI and the virtual XInput gamepad
-> with touch layouts, profiles and rumble are implemented. See
-> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the planned MVP scope.
-
 ## Features
 
-The MVP scope is documented in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
-Implemented through M4:
-
-- **Local-network discovery** — mDNS/DNS-SD host advertisement and Android
-  discovery, with manual IP/port fallback.
-- **Pairing and trust** — host-approved pairing with a six-digit PIN, EC P-256
-  device keys, host certificate pinning and a trusted-device registry.
-- **Encrypted control channel** — TLS/TCP with length-prefixed Protobuf messages
-  and mutual authentication for trusted sessions.
-- **Multi-client sessions** — multiple clients on one host, heartbeats,
-  automatic client reconnection and a host-visible client list.
+- **Local-network discovery** — mDNS/DNS-SD host discovery and manual IP/port
+  fallback.
+- **Pairing and trust** — host-approved six-digit PIN pairing, EC P-256 device
+  keys, host certificate pinning and trusted-device reconnects.
+- **Encrypted multi-client sessions** — TLS/TCP control channel, multiple
+  clients per host, heartbeats, automatic client reconnection and a
+  host-visible client list.
 - **Permissions and input safety** — per-client mouse, keyboard and gamepad
-  permissions with a single mouse/keyboard owner, mute, kick, trust revocation,
-  global input pause and release of held inputs on disconnect or revocation.
-- **Desktop control** — Windows `SendInput` injection for mouse movement,
-  buttons and wheel, keyboard keys and text, modifiers, shortcuts and
-  media/system keys, gated by host permissions and pause/mute.
-- **Screen and audio streaming** — primary display capture (Windows Graphics
-  Capture with FFmpeg `gdigrab` fallback), H.264 encoding (`h264_nvenc`
-  preferred, then `h264_mf` and `libx264`) and WASAPI loopback system audio
-  encoded as Opus.
-- **Encrypted media channel** — AES-256-GCM over UDP with per-fragment
-  authentication, an OpusHead config packet, and client feedback over the
-  control channel for adaptive bitrate and keyframe requests.
-- **Android immersive session** — MediaCodec video on a SurfaceView and
-  low-latency AudioTrack playback, a telemetry pill, trackpad, keyboard panel
-  with shortcuts and media keys, input dock and session quick menu.
-- **Game mode** — up to four virtual Xbox 360 controllers through HIDMaestro
-  with a privileged Windows service installed once from the host (one UAC
-  approval, no prompts afterwards), an on-demand elevated .NET helper fallback,
-  automatic slot assignment after physical controllers, manual reassignment,
-  mute/revoke/disconnect per slot, rumble feedback and input release on exit or
-  disconnect.
-- **Touch gamepad** — immersive gamepad overlay with sticks, D-pad, face
-  buttons, bumpers, triggers and center buttons, a drag-to-rearrange layout
-  editor, local per-game profiles with sensitivity, deadzone, scale and
-  vibration settings.
-- **Host tray behavior** — closing the window minimizes it to the tray by
-  default; configurable under **Settings**.
-
-Planned for later milestones (not implemented yet):
-
-- **Polish and expansion** — multi-monitor capture, wake-on-LAN, clipboard,
-  file transfer, diagnostics and a desktop PC-to-PC client (M5).
+  permissions, a single mouse/keyboard owner, mute, kick, revoke, global input
+  pause and release of held inputs on disconnect or revocation.
+- **Desktop control** — mouse movement, buttons and wheel, keyboard text,
+  modifiers, shortcuts and media/system keys through Windows `SendInput`.
+- **Screen and system-audio streaming** — primary display capture with H.264
+  hardware or software encoding and WASAPI loopback audio as Opus, delivered
+  over encrypted UDP with adaptive bitrate and keyframe requests.
+- **Android immersive session** — landscape stream with system audio,
+  collapsible latency metrics, transparent trackpad overlay, compact keyboard,
+  control lock mode and session quick menu.
+- **Virtual gamepad** — up to four virtual Xbox 360 controllers through
+  HIDMaestro with automatic slot assignment after physical controllers, manual
+  reassignment, mute/revoke/disconnect per slot, rumble, drag-to-rearrange
+  layout editor, per-game profiles, sensitivity, deadzone, scale and vibration
+  settings. A privileged Windows service installed once from the host avoids
+  UAC prompts after the initial approval.
+- **Host tray and settings** — minimize to tray on close, display name, listen
+  port and gamepad service management.
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the accepted
 [ADRs](docs/adr/) and [`protocol/README.md`](protocol/README.md) for the design.
@@ -155,51 +130,9 @@ also read:
 - [`docs/design/DESIGN_SYSTEM.md`](docs/design/DESIGN_SYSTEM.md) — the Norte design system and tokens.
 - [`docs/design/preview/index.html`](docs/design/preview/index.html) — the living design system preview.
 
-## Usage
-
-The M4 build provides:
-
-- **Host:** **Session** shows listening status, a global **Pause all remote
-  inputs** control and a **Media streaming** card with video/audio settings,
-  UDP endpoints, bitrate, client feedback and sent frame/packet counts.
-  **Connected** shows pending pairing requests with the six-digit PIN, connected
-  clients with G/M/K permission toggles, mute and kick actions, gamepad slot
-  assignment, held-input count, and the trusted-device list with revoke.
-  **Slots** shows the gamepad service or helper status, a one-time service
-  install button, physical controllers, active virtual controllers and
-  per-slot mute, revoke, disconnect and reassignment controls. **Settings**
-  persists the display name, listen port and minimize-to-tray option.
-  **Telemetry** remains a placeholder.
-- **Android client:** **Hosts** scans mDNS/DNS-SD hosts, connects by IP/port,
-  pairs with the host PIN and stores trusted hosts. **Session** shows connection
-  state, latency, permissions, pause/mute notices and the connected-client list,
-  and reconnects automatically after connection loss or a kick. When streaming
-  starts, the session switches to an immersive landscape view with the live
-  screen, system audio, telemetry pill and a dock for **Mouse**, **Keyboard**
-  and **Game**. **Mouse** opens a trackpad with drag, tap, two-finger scroll,
-  **Left**, **Right** and **Hold**; **Keyboard** opens text entry, modifiers,
-  keys, shortcuts and media/system keys. **Game** overlays the virtual gamepad
-  on the stream with P1–P4 slot status, touch sticks, D-pad, face buttons,
-  bumpers, triggers, rumble and a settings dialog for sensitivity, deadzone,
-  scale, vibration and per-game profiles stored locally. The quick menu switches
-  between desktop controls and game mode and opens the gamepad settings dialog.
-  **Settings** persists the display name and lists trusted hosts.
-
 The interactive mock in [`docs/mock/`](docs/mock/) remains the design reference
-for the product flow.
-
-The interactive mock is the design reference for the planned flow:
-
-1. Open [`docs/mock/index.html`](docs/mock/index.html) in a browser.
-2. Switch between **Android client** and **Windows host** to explore both
-   sides of the product.
-3. In the client, try host discovery, pairing with the sample PIN, the desktop
-   session, trackpad, and game mode.
-4. In the host panel, manage connected clients, permissions, gamepad slots,
-   pairing approval, and telemetry.
-
-See [`docs/mock/README.md`](docs/mock/README.md) for the full list of
-interactions, sample data, and known limitations.
+for the product flow. See [`docs/mock/README.md`](docs/mock/README.md) for its
+interactions, sample data and known limitations.
 
 ## Development
 
@@ -237,9 +170,21 @@ client/     Android client (Kotlin, Jetpack Compose, MVVM, Coroutines/Flow)
 docs/       architecture, ADRs, design system, and mock
 ```
 
+### Releases
+
 Releases are cut through the manual Release GitHub Action in
 [`.github/workflows/release.yml`](.github/workflows/release.yml) using
-Conventional Commits and the scripts in [`scripts/`](scripts/).
+Conventional Commits and the scripts in [`scripts/`](scripts/). The workflow
+builds and attaches:
+
+- `r2p-host-<version>-windows-x64-setup.exe` — Windows installer with the host
+  executable and gamepad helper.
+- `r2p-android-<version>.apk` — signed Android release APK.
+
+Android release signing uses the optional repository secrets
+`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`. When they are not configured, the APK is signed with the
+debug key so it remains installable.
 
 ## License
 
