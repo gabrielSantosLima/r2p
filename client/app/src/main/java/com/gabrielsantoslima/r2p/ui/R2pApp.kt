@@ -766,7 +766,15 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
     var showMetrics by remember { mutableStateOf(false) }
     var controlsLocked by remember { mutableStateOf(false) }
     var showUnlockButton by remember { mutableStateOf(false) }
+    var unlockRevealTick by remember { mutableStateOf(0) }
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+
+    LaunchedEffect(showUnlockButton, unlockRevealTick) {
+        if (showUnlockButton) {
+            delay(5000)
+            showUnlockButton = false
+        }
+    }
 
     fun lockControls() {
         controlsLocked = true
@@ -1034,7 +1042,12 @@ private fun ImmersiveSessionScreen(state: ClientUiState, viewModel: ClientViewMo
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        detectTapGestures(onTap = { showUnlockButton = true })
+                        detectTapGestures(
+                            onTap = {
+                                showUnlockButton = true
+                                unlockRevealTick += 1
+                            },
+                        )
                     },
             )
             if (showUnlockButton) {
