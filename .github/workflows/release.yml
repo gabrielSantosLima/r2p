@@ -198,6 +198,7 @@ jobs:
           VERSION_CODE=$(git rev-list --count HEAD)
           if [ -z "$VERSION_CODE" ] || [ "$VERSION_CODE" -lt 1 ]; then VERSION_CODE=1; fi
           cd client
+          chmod +x gradlew
           ./gradlew :app:testDebugUnitTest :app:assembleRelease \
             -Pr2pVersionName="$VERSION" \
             -Pr2pVersionCode="$VERSION_CODE"
