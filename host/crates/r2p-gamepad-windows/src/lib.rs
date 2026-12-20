@@ -27,7 +27,12 @@ use windows_sys::Win32::Foundation::{
 #[cfg(windows)]
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 #[cfg(windows)]
-use windows_sys::Win32::System::Threading::WaitForSingleObject;
+use windows_sys::Win32::System::Services::{
+    CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatus, SC_MANAGER_CONNECT,
+    SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_STATUS, StartServiceW,
+};
+#[cfg(windows)]
+use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
 #[cfg(windows)]
 use windows_sys::Win32::UI::Shell::{SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 #[cfg(windows)]
@@ -35,6 +40,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 #[cfg(windows)]
 const WAIT_TIMEOUT: u32 = 0x102;
+
+/// Windows service name used by the privileged gamepad backend.
+pub const SERVICE_NAME: &str = "r2p-gamepad";
+/// Named pipe exposed by the privileged gamepad service.
+pub const SERVICE_PIPE_NAME: &str = "r2p-gamepad-service";
+#[cfg(windows)]
+const SERVICE_PIPE_PATH: &str = r"\\.\pipe\r2p-gamepad-service";
 
 /// Events emitted by the gamepad helper process.
 #[derive(Debug, Clone, PartialEq)]
@@ -51,6 +63,8 @@ pub enum GamepadEvent {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GamepadStatus {
     pub helper_running: bool,
+    pub service_mode: bool,
+    pub installing_service: bool,
     pub physical_mask: u8,
     pub controllers: Vec<u8>,
     pub error: Option<String>,
@@ -63,6 +77,7 @@ pub trait GamepadBackend: Send + Sync {
     fn reset(&self, slot: u8);
     fn remove_slot(&self, slot: u8);
     fn restart(&self);
+    fn install_service(&self);
     fn status(&self) -> GamepadStatus;
 }
 
@@ -72,6 +87,7 @@ enum Command {
     Reset(u8),
     Remove(u8),
     Restart,
+    InstallService,
     Stop,
 }
 
@@ -186,6 +202,10 @@ impl GamepadBackend for GamepadService {
         let _ = self.commands.send(Command::Restart);
     }
 
+    fn install_service(&self) {
+        let _ = self.commands.send(Command::InstallService);
+    }
+
     fn status(&self) -> GamepadStatus {
         self.shared
             .status
@@ -198,6 +218,7 @@ impl GamepadBackend for GamepadService {
 struct Connection {
     writer: File,
     pending: Vec<u8>,
+    service_mode: bool,
 }
 
 impl Connection {
@@ -258,6 +279,7 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
     let mut created: BTreeSet<u8> = BTreeSet::new();
     let mut sent: BTreeMap<u8, GamepadState> = BTreeMap::new();
     let mut need_connect = false;
+    let mut try_service = true;
 
     loop {
         let mut batch = Vec::new();
@@ -297,6 +319,10 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
                     removed.push(slot);
                 }
                 Command::Restart => {
+                    let was_service = connection
+                        .as_ref()
+                        .map(|conn| conn.service_mode)
+                        .unwrap_or(false);
                     if let Some(mut conn) = connection.take() {
                         let _ = conn.send_line(r#"{"cmd":"stop"}"#);
                     }
@@ -305,10 +331,63 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
                     shared.connected.store(false, Ordering::Relaxed);
                     shared.update_status(|status| {
                         status.helper_running = false;
+                        status.service_mode = false;
                         status.controllers.clear();
                         status.error = None;
                     });
                     need_connect = !desired.is_empty();
+                    if was_service {
+                        try_service = true;
+                    }
+                }
+                Command::InstallService => {
+                    if let Some(mut conn) = connection.take() {
+                        let _ = conn.send_line(r#"{"cmd":"stop"}"#);
+                    }
+                    created.clear();
+                    sent.clear();
+                    shared.connected.store(false, Ordering::Relaxed);
+                    shared.update_status(|status| {
+                        status.helper_running = false;
+                        status.service_mode = false;
+                        status.installing_service = true;
+                        status.controllers.clear();
+                        status.error = None;
+                    });
+                    match install_service() {
+                        Ok(()) => {
+                            tracing::info!(event = "gamepad_service_installed");
+                            shared.update_status(|status| status.installing_service = false);
+                            if let Some(conn) = try_connect_service(Duration::from_secs(5)) {
+                                shared.connected.store(true, Ordering::Relaxed);
+                                shared.update_status(|status| {
+                                    status.helper_running = true;
+                                    status.service_mode = true;
+                                    status.error = None;
+                                });
+                                connection = Some(conn);
+                                need_connect = false;
+                            } else {
+                                try_service = true;
+                                need_connect = !desired.is_empty();
+                            }
+                        }
+                        Err(message) => {
+                            tracing::warn!(
+                                event = "gamepad_service_install_failed",
+                                error = %message
+                            );
+                            shared.update_status(|status| {
+                                status.installing_service = false;
+                                status.error = Some(message.clone());
+                            });
+                            shared.emit(GamepadEvent::Error {
+                                slot: None,
+                                message,
+                            });
+                            need_connect = !desired.is_empty();
+                        }
+                    }
                 }
                 Command::Stop => {
                     stop = true;
@@ -323,16 +402,32 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
             shared.connected.store(false, Ordering::Relaxed);
             shared.update_status(|status| {
                 status.helper_running = false;
+                status.service_mode = false;
                 status.controllers.clear();
             });
             break;
         }
 
+        if connection.is_none() && try_service && !use_on_demand_override() {
+            try_service = false;
+            if let Some(conn) = try_connect_service(Duration::from_secs(1)) {
+                tracing::info!(event = "gamepad_service_connected");
+                shared.connected.store(true, Ordering::Relaxed);
+                shared.update_status(|status| {
+                    status.helper_running = true;
+                    status.service_mode = true;
+                    status.error = None;
+                });
+                connection = Some(conn);
+            }
+        }
+
         if connection.is_none() && need_connect && !desired.is_empty() {
-            match connect_helper(&shared) {
+            match connect_backend(&shared) {
                 Ok(conn) => {
+                    let service = conn.service_mode;
                     tracing::info!(
-                        event = "gamepad_helper_connected",
+                        event = if service { "gamepad_service_connected" } else { "gamepad_helper_connected" },
                         slots = ?desired.keys().collect::<Vec<_>>()
                     );
                     connection = Some(conn);
@@ -343,6 +438,7 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
                     tracing::warn!(event = "gamepad_helper_connect_failed", error = %message);
                     shared.update_status(|status| {
                         status.helper_running = false;
+                        status.service_mode = false;
                         status.error = Some(message.clone());
                     });
                     shared.emit(GamepadEvent::Error {
@@ -357,6 +453,7 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
         let Some(conn) = connection.as_mut() else {
             continue;
         };
+        let service_connection = conn.service_mode;
         if !conn.poll_lines(&shared) {
             connection = None;
             created.clear();
@@ -364,11 +461,24 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
             let was_connected = shared.connected.swap(false, Ordering::Relaxed);
             shared.update_status(|status| {
                 status.helper_running = false;
+                status.service_mode = false;
                 status.controllers.clear();
+                if service_connection {
+                    status.error = Some("gamepad service connection lost".to_owned());
+                }
             });
             if was_connected {
-                tracing::info!(event = "gamepad_helper_exited");
+                tracing::info!(
+                    event = if service_connection {
+                        "gamepad_service_disconnected"
+                    } else {
+                        "gamepad_helper_exited"
+                    }
+                );
                 shared.emit(GamepadEvent::HelperExited);
+            }
+            if service_connection {
+                try_service = true;
             }
             continue;
         }
@@ -411,13 +521,17 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
             let was_connected = shared.connected.swap(false, Ordering::Relaxed);
             shared.update_status(|status| {
                 status.helper_running = false;
+                status.service_mode = false;
                 status.controllers.clear();
                 status.error = Some("gamepad helper connection lost".to_owned());
             });
             if was_connected {
                 shared.emit(GamepadEvent::HelperExited);
             }
-        } else if desired.is_empty() {
+            if service_connection {
+                try_service = true;
+            }
+        } else if desired.is_empty() && !service_connection {
             tracing::info!(event = "gamepad_helper_idle_stop");
             if let Some(mut conn) = connection.take() {
                 let _ = conn.send_line(r#"{"cmd":"stop"}"#);
@@ -427,6 +541,7 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
             let was_connected = shared.connected.swap(false, Ordering::Relaxed);
             shared.update_status(|status| {
                 status.helper_running = false;
+                status.service_mode = false;
                 status.controllers.clear();
             });
             if was_connected {
@@ -436,7 +551,185 @@ fn run_worker(commands: mpsc::Receiver<Command>, shared: Arc<Shared>) {
     }
 }
 
-fn connect_helper(shared: &Arc<Shared>) -> Result<Connection, String> {
+fn use_on_demand_override() -> bool {
+    std::env::var_os("R2P_GAMEPAD_HELPER").is_some()
+        || std::env::var("R2P_GAMEPAD_NO_ELEVATE").as_deref() == Ok("1")
+}
+
+fn connect_backend(shared: &Arc<Shared>) -> Result<Connection, String> {
+    if use_on_demand_override() {
+        return connect_on_demand_helper(shared);
+    }
+    if let Some(conn) = try_connect_service(Duration::from_secs(2)) {
+        shared.connected.store(true, Ordering::Relaxed);
+        shared.update_status(|status| {
+            status.helper_running = true;
+            status.service_mode = true;
+            status.error = None;
+        });
+        return Ok(conn);
+    }
+    if service_installed() {
+        if try_start_service()
+            && let Some(conn) = try_connect_service(Duration::from_secs(3))
+        {
+            shared.connected.store(true, Ordering::Relaxed);
+            shared.update_status(|status| {
+                status.helper_running = true;
+                status.service_mode = true;
+                status.error = None;
+            });
+            return Ok(conn);
+        }
+        return Err(
+            "gamepad service is installed but not running; restart it or reinstall it from the host"
+                .to_owned(),
+        );
+    }
+    connect_on_demand_helper(shared)
+}
+
+#[cfg(windows)]
+fn try_connect_service(timeout: Duration) -> Option<Connection> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(SERVICE_PIPE_PATH)
+        {
+            Ok(file) => {
+                return Some(Connection {
+                    writer: file,
+                    pending: Vec::new(),
+                    service_mode: true,
+                });
+            }
+            Err(_) => {
+                if Instant::now() >= deadline {
+                    return None;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn try_connect_service(_timeout: Duration) -> Option<Connection> {
+    None
+}
+
+#[cfg(windows)]
+fn service_installed() -> bool {
+    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if scm.is_null() {
+        return false;
+    }
+    let name = wide(SERVICE_NAME);
+    let service = unsafe { OpenServiceW(scm, name.as_ptr(), SERVICE_QUERY_STATUS) };
+    unsafe {
+        CloseServiceHandle(scm);
+    }
+    if service.is_null() {
+        return false;
+    }
+    unsafe {
+        CloseServiceHandle(service);
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn service_installed() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn try_start_service() -> bool {
+    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if scm.is_null() {
+        return false;
+    }
+    let name = wide(SERVICE_NAME);
+    let service = unsafe {
+        OpenServiceW(
+            scm,
+            name.as_ptr(),
+            SERVICE_START | SERVICE_QUERY_STATUS,
+        )
+    };
+    unsafe {
+        CloseServiceHandle(scm);
+    }
+    if service.is_null() {
+        return false;
+    }
+    let started = unsafe { StartServiceW(service, 0, std::ptr::null()) };
+    let start_error = if started == 0 {
+        unsafe { GetLastError() }
+    } else {
+        0
+    };
+    if start_error != 0 && start_error != 1056 {
+        unsafe {
+            CloseServiceHandle(service);
+        }
+        return false;
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut running = false;
+    loop {
+        let mut status = SERVICE_STATUS::default();
+        let ok = unsafe { QueryServiceStatus(service, &mut status) };
+        if ok != 0 && status.dwCurrentState == SERVICE_RUNNING {
+            running = true;
+            break;
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    unsafe {
+        CloseServiceHandle(service);
+    }
+    running
+}
+
+#[cfg(not(windows))]
+fn try_start_service() -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn install_service() -> Result<(), String> {
+    let helper = resolve_helper_path()?;
+    let dotnet = resolve_dotnet_path()?;
+    let (file, parameters) = if helper.extension().and_then(|value| value.to_str()) == Some("dll") {
+        (
+            dotnet,
+            format!("\"{}\" --install-service", helper.to_string_lossy()),
+        )
+    } else {
+        (helper, "--install-service".to_owned())
+    };
+    let exit_code = run_elevated_and_wait(&file, &parameters, Duration::from_secs(120))?;
+    if exit_code == 0 {
+        Ok(())
+    } else {
+        Err(format!(
+            "gamepad service installation failed (exit code {exit_code})"
+        ))
+    }
+}
+
+#[cfg(not(windows))]
+fn install_service() -> Result<(), String> {
+    Err("virtual gamepads require Windows".to_owned())
+}
+
+fn connect_on_demand_helper(shared: &Arc<Shared>) -> Result<Connection, String> {
     let helper = resolve_helper_path()?;
     let dotnet = resolve_dotnet_path()?;
     let pipe_name = format!("r2p-gamepad-{}-{}", std::process::id(), uuid_like());
@@ -463,10 +756,12 @@ fn connect_helper(shared: &Arc<Shared>) -> Result<Connection, String> {
     shared.connected.store(true, Ordering::Relaxed);
     shared.update_status(|status| {
         status.helper_running = true;
+        status.service_mode = false;
     });
     Ok(Connection {
         writer: file,
         pending: Vec::new(),
+        service_mode: false,
     })
 }
 
@@ -665,6 +960,56 @@ fn spawn_elevated(dotnet: &Path, helper: &Path, pipe_name: &str) -> Result<(), S
 #[cfg(not(windows))]
 fn spawn_elevated(_dotnet: &Path, _helper: &Path, _pipe_name: &str) -> Result<(), String> {
     Err("virtual gamepads require Windows".to_owned())
+}
+
+#[cfg(windows)]
+fn run_elevated_and_wait(
+    file: &Path,
+    parameters: &str,
+    timeout: Duration,
+) -> Result<u32, String> {
+    let verb = wide("runas");
+    let file_wide = wide(&file.to_string_lossy());
+    let params_wide = wide(parameters);
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file_wide.as_ptr();
+    info.lpParameters = params_wide.as_ptr();
+    info.nShow = SW_HIDE;
+    let ok = unsafe { ShellExecuteExW(&mut info) };
+    if ok == 0 {
+        let code = unsafe { GetLastError() };
+        return Err(if code == 1223 {
+            "administrator approval was cancelled".to_owned()
+        } else {
+            format!("failed to start elevated process (Windows error {code})")
+        });
+    }
+    if info.hProcess.is_null() {
+        return Err("elevated process handle unavailable".to_owned());
+    }
+    let handle = info.hProcess;
+    let wait = unsafe { WaitForSingleObject(handle, timeout.as_millis() as u32) };
+    if wait != 0 {
+        unsafe {
+            CloseHandle(handle);
+        }
+        return Err("timed out waiting for elevated process".to_owned());
+    }
+    let mut exit_code: u32 = 0;
+    let ok = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
+    unsafe {
+        CloseHandle(handle);
+    }
+    if ok == 0 {
+        return Err(format!(
+            "failed to read elevated process exit code (Windows error {})",
+            unsafe { GetLastError() }
+        ));
+    }
+    Ok(exit_code)
 }
 
 #[cfg(windows)]

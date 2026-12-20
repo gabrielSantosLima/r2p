@@ -638,14 +638,18 @@ impl HostApp {
             .clients
             .iter()
             .any(|client| client.permissions.gamepad && client.input_mode == InputMode::Gamepad);
-        let (status_color, status_label) = if snapshot.gamepad.error.is_some() {
-            (norte::DANGER, "Helper failed")
+        let (status_color, status_label) = if snapshot.gamepad.installing_service {
+            (norte::INFO, "Installing gamepad service")
+        } else if snapshot.gamepad.error.is_some() {
+            (norte::DANGER, "Gamepad backend failed")
+        } else if snapshot.gamepad.service_mode {
+            (norte::SUCCESS, "Gamepad service running")
         } else if snapshot.gamepad.helper_running {
-            (norte::SUCCESS, "Helper running")
+            (norte::WARNING, "On-demand helper running")
         } else if starting {
             (norte::INFO, "Starting helper. Approve the UAC prompt.")
         } else {
-            (norte::TEXT_MUTED, "Helper not running")
+            (norte::TEXT_MUTED, "Gamepad backend not running")
         };
         if let Some(error) = &snapshot.gamepad.error {
             Frame::new()
@@ -655,7 +659,7 @@ impl HostApp {
                 .inner_margin(14)
                 .show(ui, |ui| {
                     ui.label(
-                        RichText::new("Gamepad helper couldn't start")
+                        RichText::new("Gamepad backend error")
                             .size(13.0)
                             .strong()
                             .color(norte::DANGER),
@@ -673,6 +677,17 @@ impl HostApp {
                 ui.label(RichText::new(status_label).size(18.0).strong());
             });
             ui.add_space(10.0);
+            info_row(
+                ui,
+                "Backend",
+                if snapshot.gamepad.service_mode {
+                    "Gamepad service"
+                } else if snapshot.gamepad.helper_running {
+                    "On-demand helper"
+                } else {
+                    "Not running"
+                },
+            );
             info_row(ui, "Driver", "HIDMaestro (Xbox 360 Controller)");
             let physical = slot_list(snapshot.gamepad.physical_mask);
             info_row(
@@ -696,22 +711,57 @@ impl HostApp {
                     .join(", ")
             };
             info_row(ui, "Virtual controllers", &active);
-            if snapshot.gamepad.helper_running || snapshot.gamepad.error.is_some() {
-                ui.add_space(8.0);
-                let label = if snapshot.gamepad.helper_running {
-                    "Restart helper"
-                } else {
-                    "Retry helper"
-                };
-                if styled_button(ui, label, 13.0, ButtonPalette::neutral(), None).clicked() {
-                    self.server.send(HostCommand::RestartGamepadHelper);
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                if !snapshot.gamepad.service_mode && !snapshot.gamepad.installing_service {
+                    if styled_button(
+                        ui,
+                        "Install gamepad service",
+                        13.0,
+                        ButtonPalette::slot_active(),
+                        None,
+                    )
+                    .clicked()
+                    {
+                        self.server.send(HostCommand::InstallGamepadService);
+                    }
                 }
-            }
-            if !snapshot.gamepad.helper_running {
+                if snapshot.gamepad.helper_running || snapshot.gamepad.error.is_some() {
+                    let label = if snapshot.gamepad.service_mode {
+                        "Restart service connection"
+                    } else if snapshot.gamepad.helper_running {
+                        "Restart helper"
+                    } else {
+                        "Retry helper"
+                    };
+                    if styled_button(ui, label, 13.0, ButtonPalette::neutral(), None).clicked() {
+                        self.server.send(HostCommand::RestartGamepadHelper);
+                    }
+                }
+            });
+            if snapshot.gamepad.installing_service {
                 ui.label(
-                    RichText::new("Runs elevated while a gamepad is active.")
-                        .size(11.0)
-                        .color(norte::TEXT_MUTED),
+                    RichText::new(
+                        "Approve the administrator prompt on this PC to install the service.",
+                    )
+                    .size(11.0)
+                    .color(norte::TEXT_MUTED),
+                );
+            } else if snapshot.gamepad.service_mode {
+                ui.label(
+                    RichText::new(
+                        "Background service active. Gamepad mode starts without UAC prompts.",
+                    )
+                    .size(11.0)
+                    .color(norte::TEXT_MUTED),
+                );
+            } else {
+                ui.label(
+                    RichText::new(
+                        "Install the background service once to avoid UAC prompts when gamepad mode starts.",
+                    )
+                    .size(11.0)
+                    .color(norte::TEXT_MUTED),
                 );
             }
         });

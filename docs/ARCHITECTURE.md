@@ -113,18 +113,22 @@ Windows APIs, UI frameworks or the chosen transport.
   loopback, FFmpeg/libavcodec H.264 hardware encoding with software fallback and
   Opus, and Android MediaCodec/AudioTrack (ADR 0002).
 - Desktop input: Windows input injection.
-- Virtual gamepad: HIDMaestro (up to four XInput controllers) through an
-  on-demand elevated .NET 10 helper process (ADR 0003).
+- Virtual gamepad: HIDMaestro (up to four XInput controllers) through a
+  privileged Windows service installed once from the host, with an on-demand
+  elevated .NET 10 helper fallback (ADR 0003, ADR 0004).
 - UI: native tray icon plus an `egui/eframe` settings/status window.
 - Persistence: host configuration, trusted devices and permissions in the
   application data directory.
 - Diagnostics: local structured logs and metrics.
 
 The host UI, network, streaming and desktop input run in the normal user
-session without a persistent privileged service. The host does not control the
-Windows login screen or UAC prompts. When gamepad mode starts, the host spawns
-the HIDMaestro helper elevated through UAC; the helper owns the virtual
-controllers and exits when gamepad mode ends.
+session. The host does not control the Windows login screen or UAC prompts.
+The HIDMaestro helper can run as a privileged Windows service installed once
+from the host with a single administrator approval. The service owns the
+driver and virtual controllers and listens on a local named pipe; after it is
+installed, gamepad mode starts without UAC prompts. If the service is not
+installed, the host falls back to spawning the helper elevated through UAC when
+gamepad mode starts.
 
 ## Android client architecture
 
@@ -446,5 +450,5 @@ Other candidates evaluated during architecture research are recorded in
 | Gamepad slots | XInput, up to four; host physical controllers first |
 | Transport | Hybrid TLS/TCP + encrypted UDP (ADR 0001) |
 | Media pipeline | Native WGC/DXGI + WASAPI loopback + FFmpeg/libavcodec H.264/Opus + Android MediaCodec/AudioTrack (ADR 0002) |
-| Virtual gamepad backend | HIDMaestro via on-demand elevated .NET 10 helper (ADR 0003) |
+| Virtual gamepad backend | HIDMaestro via privileged Windows service installed once, with on-demand elevated .NET 10 helper fallback (ADR 0003, ADR 0004) |
 | Out of scope | WAN/cloud, iOS/macOS, login/UAC, multi-monitor, microphone/voice chat |

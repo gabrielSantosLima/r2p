@@ -147,6 +147,7 @@ pub enum HostCommand {
         slot: u8,
     },
     RestartGamepadHelper,
+    InstallGamepadService,
 }
 
 pub struct ServerShared {
@@ -643,6 +644,10 @@ impl ServerCore {
                 self.gamepads.restart();
                 self.reconcile_gamepads();
                 tracing::info!(event = "gamepad_helper_restart_requested");
+            }
+            HostCommand::InstallGamepadService => {
+                self.gamepads.install_service();
+                tracing::info!(event = "gamepad_service_install_requested");
             }
         }
         self.publish(shared);

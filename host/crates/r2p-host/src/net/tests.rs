@@ -137,6 +137,7 @@ impl GamepadBackend for FakeGamepad {
     fn restart(&self) {
         *self.restarts.lock().expect("restarts") += 1;
     }
+    fn install_service(&self) {}
     fn status(&self) -> GamepadStatus {
         GamepadStatus {
             helper_running: !self.ensures().is_empty()
@@ -144,6 +145,7 @@ impl GamepadBackend for FakeGamepad {
             physical_mask: 0,
             controllers: self.ensures(),
             error: None,
+            ..Default::default()
         }
     }
 }
@@ -165,6 +167,9 @@ impl GamepadBackend for SharedFakeGamepad {
     }
     fn restart(&self) {
         self.0.restart();
+    }
+    fn install_service(&self) {
+        self.0.install_service();
     }
     fn status(&self) -> GamepadStatus {
         self.0.status()

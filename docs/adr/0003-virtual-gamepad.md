@@ -1,6 +1,6 @@
 # ADR 0003: Windows virtual gamepad backend
 
-- **Status:** Accepted
+- **Status:** Accepted (amended by ADR 0004)
 - **Date:** 2026-12-18
 - **Deciders:** project owner, architecture planning
 

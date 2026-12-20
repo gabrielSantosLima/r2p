@@ -56,9 +56,11 @@ Implemented through M4:
   low-latency AudioTrack playback, a telemetry pill, trackpad, keyboard panel
   with shortcuts and media keys, input dock and session quick menu.
 - **Game mode** — up to four virtual Xbox 360 controllers through HIDMaestro
-  with an on-demand elevated .NET helper, automatic slot assignment after
-  physical controllers, manual reassignment, mute/revoke/disconnect per slot,
-  rumble feedback and input release on exit or disconnect.
+  with a privileged Windows service installed once from the host (one UAC
+  approval, no prompts afterwards), an on-demand elevated .NET helper fallback,
+  automatic slot assignment after physical controllers, manual reassignment,
+  mute/revoke/disconnect per slot, rumble feedback and input release on exit or
+  disconnect.
 - **Touch gamepad** — immersive gamepad overlay with sticks, D-pad, face
   buttons, bumpers, triggers and center buttons, a drag-to-rearrange layout
   editor, local per-game profiles with sensitivity, deadzone, scale and
@@ -107,12 +109,18 @@ Build the virtual gamepad helper before using game mode:
 powershell -ExecutionPolicy Bypass -File host/helper/r2p-gamepad/build.ps1
 ```
 
-The helper is started elevated through UAC the first time a client enters
-gamepad mode. The host opens the window, adds a tray icon and listens on port `47820` (change
-it under **Settings**; applies after restart). Closing the window minimizes it
-to the tray by default; change this under **Settings**. Configuration is stored
-in `%APPDATA%\r2p\host.json`, host identity and trusted devices in
-`%APPDATA%\r2p\`, and logs in `%LOCALAPPDATA%\r2p\logs\host.log`.
+Install the privileged gamepad service once from the host's **Slots** tab
+(**Install gamepad service**). Windows asks for administrator approval once;
+the service copies the helper to `%ProgramFiles%\r2p\gamepad`, installs the
+HIDMaestro driver and starts automatically. After that, gamepad mode starts
+from any permitted client without UAC prompts, including during remote access.
+If the service is not installed, the host falls back to starting the helper
+elevated through UAC when gamepad mode starts. The host opens the window, adds
+a tray icon and listens on port `47820` (change it under **Settings**; applies
+after restart). Closing the window minimizes it to the tray by default; change
+this under **Settings**. Configuration is stored in `%APPDATA%\r2p\host.json`,
+host identity and trusted devices in `%APPDATA%\r2p\`, and logs in
+`%LOCALAPPDATA%\r2p\logs\host.log`.
 
 Allow **r2p Host** through Windows Firewall on private networks so devices can
 reach port `47820`, discover the host via mDNS (`_r2p._tcp.local.`) and receive
@@ -157,10 +165,11 @@ The M4 build provides:
   **Connected** shows pending pairing requests with the six-digit PIN, connected
   clients with G/M/K permission toggles, mute and kick actions, gamepad slot
   assignment, held-input count, and the trusted-device list with revoke.
-  **Slots** shows the gamepad helper status, physical controllers, active
-  virtual controllers and per-slot mute, revoke, disconnect and reassignment
-  controls. **Settings** persists the display name, listen port and
-  minimize-to-tray option. **Telemetry** remains a placeholder.
+  **Slots** shows the gamepad service or helper status, a one-time service
+  install button, physical controllers, active virtual controllers and
+  per-slot mute, revoke, disconnect and reassignment controls. **Settings**
+  persists the display name, listen port and minimize-to-tray option.
+  **Telemetry** remains a placeholder.
 - **Android client:** **Hosts** scans mDNS/DNS-SD hosts, connects by IP/port,
   pairs with the host PIN and stores trusted hosts. **Session** shows connection
   state, latency, permissions, pause/mute notices and the connected-client list,

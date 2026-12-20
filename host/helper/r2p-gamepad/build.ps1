@@ -117,6 +117,7 @@ if ($sdkMajor -ge 10) {
         throw "csc failed with exit code $LASTEXITCODE"
     }
     Remove-Item $rsp -ErrorAction SilentlyContinue
+    Remove-Item $outExe -ErrorAction SilentlyContinue
     $runtimeConfig = @"
 {
   "runtimeOptions": {

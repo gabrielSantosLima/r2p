@@ -3,9 +3,11 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
@@ -19,11 +21,15 @@ namespace R2pGamepad;
 
 internal static class Program
 {
+    internal const string ServiceName = "r2p-gamepad";
+    internal const string ServiceDisplayName = "r2p Gamepad Service";
+    internal const string ServicePipeName = "r2p-gamepad-service";
     private const string ProfileId = "xbox-360-wired";
 
     private static readonly SemaphoreSlim WriteLock = new(1, 1);
     private static readonly ConcurrentQueue<Dictionary<string, object?>> RumbleQueue = new();
     private static Stream? _pipe;
+    private static bool _serviceMode;
 
     [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
     private static extern uint XInputGetState(uint dwUserIndex, out XInputState pState);
@@ -63,6 +69,46 @@ internal static class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (args.Contains("--install-service"))
+        {
+            return ServiceInstaller.Install();
+        }
+        if (args.Contains("--uninstall-service"))
+        {
+            return ServiceInstaller.Uninstall();
+        }
+        if (args.Contains("--service"))
+        {
+            _serviceMode = true;
+            return WindowsServiceHost.Run();
+        }
+        if (args.Contains("--service-pipe"))
+        {
+            _serviceMode = true;
+            using var cts = new CancellationTokenSource();
+            try
+            {
+                Console.CancelKeyPress += (_, eventArgs) =>
+                {
+                    eventArgs.Cancel = true;
+                    cts.Cancel();
+                };
+            }
+            catch
+            {
+                // No console attached.
+            }
+            try
+            {
+                await RunServicePipeLoopAsync(cts.Token);
+                return 0;
+            }
+            catch (Exception error)
+            {
+                Log($"service-pipe fatal: {error}");
+                return 1;
+            }
+        }
         var pipeName = ParsePipeName(args);
         if (pipeName is null)
         {
@@ -71,15 +117,52 @@ internal static class Program
         }
         try
         {
-            using var pipe = CreatePipe(pipeName);
+            using var pipe = CreateUserPipe(pipeName);
             pipe.WaitForConnection();
-            using var reader = new StreamReader(pipe, Encoding.UTF8, false, 4096, leaveOpen: true);
-            _pipe = pipe;
+            await ServeConnectionAsync(pipe, serviceMode: false, CancellationToken.None);
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Log($"fatal: {error}");
+            return 1;
+        }
+    }
+
+    internal static async Task RunServicePipeLoopAsync(CancellationToken cancellationToken)
+    {
+        Log("service pipe loop started");
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            using var pipe = CreateServicePipe(ServicePipeName);
+            try
+            {
+                await pipe.WaitForConnectionAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            Log("host connected");
+            await ServeConnectionAsync(pipe, serviceMode: true, cancellationToken);
+            Log("host disconnected");
+        }
+        Log("service pipe loop stopped");
+    }
+
+    private static async Task ServeConnectionAsync(
+        Stream pipe,
+        bool serviceMode,
+        CancellationToken cancellationToken)
+    {
+        _pipe = pipe;
+        var pads = new Dictionary<int, PadEntry>();
+        try
+        {
             using var context = new HMContext();
             context.LoadDefaultProfiles();
             var profile = context.GetProfile(ProfileId)
                 ?? throw new InvalidOperationException($"HIDMaestro profile '{ProfileId}' is unavailable");
-            var pads = new Dictionary<int, PadEntry>();
             var physicalMask = ReadPhysicalMask();
             await SendEventAsync(new Dictionary<string, object?>
             {
@@ -87,36 +170,33 @@ internal static class Program
                 ["physical_mask"] = physicalMask,
                 ["profile"] = ProfileId,
             });
-            Log($"helper ready physical_mask={physicalMask}");
+            Log($"helper ready physical_mask={physicalMask} service={serviceMode}");
 
             var driverInstalled = false;
-            var readTask = reader.ReadLineAsync();
+            using var reader = new StreamReader(pipe, Encoding.UTF8, false, 4096, leaveOpen: true);
+            var readTask = ReadLineSafeAsync(reader, cancellationToken);
             while (true)
             {
                 while (RumbleQueue.TryDequeue(out var rumble))
                 {
                     await SendEventAsync(rumble);
                 }
-                var completed = await Task.WhenAny(readTask, Task.Delay(10));
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break;
+                }
+                var delayTask = Task.Delay(10, cancellationToken);
+                var completed = await Task.WhenAny(readTask, delayTask);
                 if (completed != readTask)
                 {
                     continue;
                 }
-                string? line;
-                try
-                {
-                    line = await readTask;
-                }
-                catch (Exception error)
-                {
-                    Log($"read error: {error.Message}");
-                    break;
-                }
+                var line = await readTask;
                 if (line is null)
                 {
                     break;
                 }
-                readTask = reader.ReadLineAsync();
+                readTask = ReadLineSafeAsync(reader, cancellationToken);
                 if (string.IsNullOrWhiteSpace(line))
                 {
                     continue;
@@ -173,7 +253,15 @@ internal static class Program
                             var slot = ReadSlot(root);
                             if (pads.Remove(slot, out var entry))
                             {
-                                entry.Controller.Dispose();
+                                try
+                                {
+                                    SubmitNeutral(entry);
+                                    entry.Controller.Dispose();
+                                }
+                                catch (Exception error)
+                                {
+                                    Log($"dispose error: {error.Message}");
+                                }
                                 await SendEventAsync(new Dictionary<string, object?>
                                 {
                                     ["event"] = "slot_removed",
@@ -184,21 +272,9 @@ internal static class Program
                             break;
                         }
                         case "stop":
-                            foreach (var entry in pads.Values)
-                            {
-                                try
-                                {
-                                    SubmitNeutral(entry);
-                                    entry.Controller.Dispose();
-                                }
-                                catch (Exception error)
-                                {
-                                    Log($"dispose error: {error.Message}");
-                                }
-                            }
-                            pads.Clear();
+                            CleanupPads(pads);
                             await SendEventAsync(new Dictionary<string, object?> { ["event"] = "stopped" });
-                            return 0;
+                            return;
                         default:
                             await SendErrorAsync(null, $"unknown command: {command}");
                             break;
@@ -210,11 +286,10 @@ internal static class Program
                     await SendErrorAsync(null, error.Message);
                 }
             }
-            return 0;
         }
         catch (Exception error)
         {
-            Log($"fatal: {error}");
+            Log($"connection fatal: {error}");
             try
             {
                 await SendErrorAsync(null, error.Message);
@@ -223,11 +298,51 @@ internal static class Program
             {
                 // Pipe is already gone.
             }
-            return 1;
         }
         finally
         {
+            CleanupPads(pads);
+            RumbleQueue.Clear();
             _pipe = null;
+        }
+    }
+
+    private static void CleanupPads(Dictionary<int, PadEntry> pads)
+    {
+        foreach (var entry in pads.Values)
+        {
+            try
+            {
+                SubmitNeutral(entry);
+                entry.Controller.Dispose();
+            }
+            catch (Exception error)
+            {
+                Log($"dispose error: {error.Message}");
+            }
+        }
+        pads.Clear();
+    }
+
+    private static async Task<string?> ReadLineSafeAsync(StreamReader reader, CancellationToken token)
+    {
+        try
+        {
+            return token.CanBeCanceled
+                ? await reader.ReadLineAsync(token)
+                : await reader.ReadLineAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            return null;
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
         }
     }
 
@@ -243,15 +358,8 @@ internal static class Program
         return null;
     }
 
-    private static NamedPipeServerStream CreatePipe(string pipeName)
+    private static void AddAdminAndSystemAccess(PipeSecurity security)
     {
-        var security = new PipeSecurity();
-        var user = WindowsIdentity.GetCurrent().User;
-        if (user is not null)
-        {
-            security.AddAccessRule(
-                new PipeAccessRule(user, PipeAccessRights.ReadWrite, AccessControlType.Allow));
-        }
         security.AddAccessRule(
             new PipeAccessRule(
                 new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
@@ -261,6 +369,38 @@ internal static class Program
             new PipeAccessRule(
                 new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
                 PipeAccessRights.FullControl,
+                AccessControlType.Allow));
+    }
+
+    private static NamedPipeServerStream CreateUserPipe(string pipeName)
+    {
+        var security = new PipeSecurity();
+        var user = WindowsIdentity.GetCurrent().User;
+        if (user is not null)
+        {
+            security.AddAccessRule(
+                new PipeAccessRule(user, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        }
+        AddAdminAndSystemAccess(security);
+        return NamedPipeServerStreamAcl.Create(
+            pipeName,
+            PipeDirection.InOut,
+            1,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous,
+            4096,
+            4096,
+            security);
+    }
+
+    private static NamedPipeServerStream CreateServicePipe(string pipeName)
+    {
+        var security = new PipeSecurity();
+        AddAdminAndSystemAccess(security);
+        security.AddAccessRule(
+            new PipeAccessRule(
+                new SecurityIdentifier(WellKnownSidType.InteractiveSid, null),
+                PipeAccessRights.ReadWrite,
                 AccessControlType.Allow));
         return NamedPipeServerStreamAcl.Create(
             pipeName,
@@ -530,14 +670,14 @@ internal static class Program
         }
     }
 
-    private static void Log(string message)
+    internal static void Log(string message)
     {
         try
         {
-            var dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "r2p",
-                "logs");
+            var root = _serviceMode
+                ? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)
+                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var dir = Path.Combine(root, "r2p", "logs");
             Directory.CreateDirectory(dir);
             var stamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
             File.AppendAllText(
@@ -546,7 +686,576 @@ internal static class Program
         }
         catch
         {
-            // Logging must never break the helper.
+            try
+            {
+                var dir = Path.Combine(Path.GetTempPath(), "r2p-logs");
+                Directory.CreateDirectory(dir);
+                var stamp = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+                File.AppendAllText(
+                    Path.Combine(dir, "gamepad-helper.log"),
+                    $"{stamp} {message}{Environment.NewLine}");
+            }
+            catch
+            {
+                // Logging must never break the helper.
+            }
+        }
+    }
+}
+
+internal static class WindowsServiceHost
+{
+    private const uint SERVICE_WIN32_OWN_PROCESS = 0x00000010;
+    private const uint SERVICE_START_PENDING = 2;
+    private const uint SERVICE_STOP_PENDING = 3;
+    private const uint SERVICE_RUNNING = 4;
+    private const uint SERVICE_STOPPED = 1;
+    private const uint SERVICE_ACCEPT_STOP = 1;
+    private const uint SERVICE_ACCEPT_SHUTDOWN = 4;
+    private const uint SERVICE_CONTROL_STOP = 1;
+    private const uint SERVICE_CONTROL_SHUTDOWN = 5;
+
+    private static IntPtr _statusHandle;
+    private static CancellationTokenSource? _cts;
+    private static Task? _serverTask;
+    private static uint _currentState = SERVICE_START_PENDING;
+    private static ServiceMainDelegate? _serviceMain;
+    private static HandlerDelegate? _handler;
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SERVICE_TABLE_ENTRY
+    {
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? ServiceName;
+        public IntPtr ServiceProc;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SERVICE_STATUS
+    {
+        public uint ServiceType;
+        public uint CurrentState;
+        public uint ControlsAccepted;
+        public uint Win32ExitCode;
+        public uint ServiceSpecificExitCode;
+        public uint CheckPoint;
+        public uint WaitHint;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate void ServiceMainDelegate(int argc, IntPtr argv);
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate uint HandlerDelegate(uint control, uint eventType, IntPtr eventData, IntPtr context);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool StartServiceCtrlDispatcher([In] SERVICE_TABLE_ENTRY[] serviceStartTable);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr RegisterServiceCtrlHandlerEx(
+        string serviceName,
+        IntPtr handler,
+        IntPtr context);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SetServiceStatus(IntPtr statusHandle, ref SERVICE_STATUS status);
+
+    internal static int Run()
+    {
+        _serviceMain = ServiceMain;
+        _handler = HandleControl;
+        var table = new SERVICE_TABLE_ENTRY[]
+        {
+            new()
+            {
+                ServiceName = Program.ServiceName,
+                ServiceProc = Marshal.GetFunctionPointerForDelegate(_serviceMain),
+            },
+            default,
+        };
+        if (!StartServiceCtrlDispatcher(table))
+        {
+            var error = Marshal.GetLastWin32Error();
+            Program.Log($"service dispatcher failed: {error}");
+            return 1;
+        }
+        return 0;
+    }
+
+    private static void ServiceMain(int argc, IntPtr argv)
+    {
+        _handler ??= HandleControl;
+        _statusHandle = RegisterServiceCtrlHandlerEx(
+            Program.ServiceName,
+            Marshal.GetFunctionPointerForDelegate(_handler),
+            IntPtr.Zero);
+        if (_statusHandle == IntPtr.Zero)
+        {
+            Program.Log($"register handler failed: {Marshal.GetLastWin32Error()}");
+            return;
+        }
+        ReportStatus(SERVICE_START_PENDING, SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN, 3000);
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _serverTask = Task.Run(async () =>
+        {
+            try
+            {
+                await Program.RunServicePipeLoopAsync(token);
+            }
+            catch (Exception error)
+            {
+                Program.Log($"service loop error: {error}");
+            }
+        });
+        ReportStatus(SERVICE_RUNNING, SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN, 0);
+        token.WaitHandle.WaitOne();
+        ReportStatus(SERVICE_STOP_PENDING, 0, 5000);
+        _cts.Cancel();
+        try
+        {
+            _serverTask.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch
+        {
+            // Server loop errors are logged inside the task.
+        }
+        _cts.Dispose();
+        _cts = null;
+        _serverTask = null;
+        ReportStatus(SERVICE_STOPPED, 0, 0);
+    }
+
+    private static uint HandleControl(uint control, uint eventType, IntPtr eventData, IntPtr context)
+    {
+        if (control == SERVICE_CONTROL_STOP || control == SERVICE_CONTROL_SHUTDOWN)
+        {
+            _cts?.Cancel();
+        }
+        return 0;
+    }
+
+    private static void ReportStatus(uint state, uint controlsAccepted, uint waitHint)
+    {
+        _currentState = state;
+        if (_statusHandle == IntPtr.Zero)
+        {
+            return;
+        }
+        var status = new SERVICE_STATUS
+        {
+            ServiceType = SERVICE_WIN32_OWN_PROCESS,
+            CurrentState = state,
+            ControlsAccepted = controlsAccepted,
+            Win32ExitCode = 0,
+            ServiceSpecificExitCode = 0,
+            CheckPoint = 0,
+            WaitHint = waitHint,
+        };
+        SetServiceStatus(_statusHandle, ref status);
+    }
+}
+
+internal static class ServiceInstaller
+{
+    private const uint SC_MANAGER_ALL_ACCESS = 0xF003F;
+    private const uint SERVICE_ALL_ACCESS = 0xF01FF;
+    private const uint SERVICE_QUERY_STATUS = 0x0004;
+    private const uint SERVICE_STOP = 0x0020;
+    private const uint SERVICE_DELETE = 0x00010000;
+    private const uint SERVICE_WIN32_OWN_PROCESS = 0x00000010;
+    private const uint SERVICE_AUTO_START = 0x00000002;
+    private const uint SERVICE_ERROR_NORMAL = 0x00000001;
+    private const uint SERVICE_CONTROL_STOP = 0x00000001;
+    private const uint SERVICE_STOPPED = 1;
+    private const uint SERVICE_STOP_PENDING = 3;
+    private const uint SERVICE_RUNNING = 4;
+    private const int ERROR_SERVICE_EXISTS = 1073;
+    private const int ERROR_SERVICE_ALREADY_RUNNING = 1056;
+    private const int ERROR_SERVICE_DOES_NOT_EXIST = 1060;
+    private const uint SERVICE_CONFIG_DESCRIPTION = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SERVICE_STATUS
+    {
+        public uint ServiceType;
+        public uint CurrentState;
+        public uint ControlsAccepted;
+        public uint Win32ExitCode;
+        public uint ServiceSpecificExitCode;
+        public uint CheckPoint;
+        public uint WaitHint;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SERVICE_DESCRIPTION
+    {
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string? Description;
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenSCManager(string? machineName, string? databaseName, uint access);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr OpenService(IntPtr scManager, string serviceName, uint access);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateService(
+        IntPtr scManager,
+        string serviceName,
+        string displayName,
+        uint desiredAccess,
+        uint serviceType,
+        uint startType,
+        uint errorControl,
+        string binaryPathName,
+        string? loadOrderGroup,
+        IntPtr tagId,
+        string? dependencies,
+        string? serviceStartName,
+        string? password);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ChangeServiceConfig(
+        IntPtr service,
+        uint serviceType,
+        uint startType,
+        uint errorControl,
+        string? binaryPathName,
+        string? loadOrderGroup,
+        IntPtr tagId,
+        string? dependencies,
+        string? serviceStartName,
+        string? password,
+        string? displayName);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool ChangeServiceConfig2(
+        IntPtr service,
+        uint infoLevel,
+        ref SERVICE_DESCRIPTION info);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool StartService(IntPtr service, int numServiceArgs, IntPtr serviceArgVectors);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool ControlService(IntPtr service, uint control, out SERVICE_STATUS status);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool QueryServiceStatus(IntPtr service, out SERVICE_STATUS status);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool DeleteService(IntPtr service);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    public static int Install()
+    {
+        try
+        {
+            EnsureAdministrator();
+            var installDir = InstallDirectory();
+            var sourceDir = TrimDirectory(AppContext.BaseDirectory);
+            StopExistingService();
+            if (!string.Equals(sourceDir, installDir, StringComparison.OrdinalIgnoreCase))
+            {
+                CopyDirectory(sourceDir, installDir);
+            }
+            var binPath = BuildServiceBinPath(installDir);
+            IntPtr scm = OpenSCManager(null, null, SC_MANAGER_ALL_ACCESS);
+            if (scm == IntPtr.Zero)
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenSCManager failed");
+            }
+            try
+            {
+                IntPtr service = OpenService(scm, Program.ServiceName, SERVICE_ALL_ACCESS);
+                if (service == IntPtr.Zero)
+                {
+                    service = CreateService(
+                        scm,
+                        Program.ServiceName,
+                        Program.ServiceDisplayName,
+                        SERVICE_ALL_ACCESS,
+                        SERVICE_WIN32_OWN_PROCESS,
+                        SERVICE_AUTO_START,
+                        SERVICE_ERROR_NORMAL,
+                        binPath,
+                        null,
+                        IntPtr.Zero,
+                        null,
+                        null,
+                        null);
+                    if (service == IntPtr.Zero)
+                    {
+                        var error = Marshal.GetLastWin32Error();
+                        if (error == ERROR_SERVICE_EXISTS)
+                        {
+                            service = OpenService(scm, Program.ServiceName, SERVICE_ALL_ACCESS);
+                        }
+                        if (service == IntPtr.Zero)
+                        {
+                            throw new Win32Exception(error, "CreateService failed");
+                        }
+                    }
+                }
+                try
+                {
+                    if (!ChangeServiceConfig(
+                            service,
+                            SERVICE_WIN32_OWN_PROCESS,
+                            SERVICE_AUTO_START,
+                            SERVICE_ERROR_NORMAL,
+                            binPath,
+                            null,
+                            IntPtr.Zero,
+                            null,
+                            null,
+                            null,
+                            Program.ServiceDisplayName))
+                    {
+                        throw new Win32Exception(
+                            Marshal.GetLastWin32Error(),
+                            "ChangeServiceConfig failed");
+                    }
+                    SetDescription(service);
+                    if (!StartService(service, 0, IntPtr.Zero))
+                    {
+                        var error = Marshal.GetLastWin32Error();
+                        if (error != ERROR_SERVICE_ALREADY_RUNNING)
+                        {
+                            throw new Win32Exception(error, "StartService failed");
+                        }
+                    }
+                    WaitForState(service, SERVICE_RUNNING, TimeSpan.FromSeconds(15));
+                }
+                finally
+                {
+                    CloseServiceHandle(service);
+                }
+            }
+            finally
+            {
+                CloseServiceHandle(scm);
+            }
+            Program.Log($"service installed and running: {binPath}");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Program.Log($"install failed: {error}");
+            return 1;
+        }
+    }
+
+    public static int Uninstall()
+    {
+        try
+        {
+            EnsureAdministrator();
+            IntPtr scm = OpenSCManager(null, null, SC_MANAGER_ALL_ACCESS);
+            if (scm == IntPtr.Zero)
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenSCManager failed");
+            }
+            try
+            {
+                IntPtr service = OpenService(
+                    scm,
+                    Program.ServiceName,
+                    SERVICE_STOP | SERVICE_QUERY_STATUS | SERVICE_DELETE);
+                if (service == IntPtr.Zero)
+                {
+                    var error = Marshal.GetLastWin32Error();
+                    if (error == ERROR_SERVICE_DOES_NOT_EXIST)
+                    {
+                        Program.Log("service not installed");
+                        return 0;
+                    }
+                    throw new Win32Exception(error, "OpenService failed");
+                }
+                try
+                {
+                    QueryServiceStatus(service, out var status);
+                    if (status.CurrentState != SERVICE_STOPPED)
+                    {
+                        ControlService(service, SERVICE_CONTROL_STOP, out _);
+                        WaitForState(service, SERVICE_STOPPED, TimeSpan.FromSeconds(10));
+                    }
+                    if (!DeleteService(service))
+                    {
+                        throw new Win32Exception(Marshal.GetLastWin32Error(), "DeleteService failed");
+                    }
+                }
+                finally
+                {
+                    CloseServiceHandle(service);
+                }
+            }
+            finally
+            {
+                CloseServiceHandle(scm);
+            }
+            Program.Log("service uninstalled");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Program.Log($"uninstall failed: {error}");
+            return 1;
+        }
+    }
+
+    private static void EnsureAdministrator()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        var principal = new WindowsPrincipal(identity);
+        if (!principal.IsInRole(WindowsBuiltInRole.Administrator))
+        {
+            throw new UnauthorizedAccessException("Administrator rights are required");
+        }
+    }
+
+    private static string InstallDirectory()
+    {
+        return Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "r2p",
+            "gamepad");
+    }
+
+    private static string TrimDirectory(string path)
+    {
+        return path.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static void CopyDirectory(string sourceDir, string targetDir)
+    {
+        Directory.CreateDirectory(targetDir);
+        foreach (var sourceFile in Directory.GetFiles(sourceDir, "*", SearchOption.AllDirectories))
+        {
+            var relative = Path.GetRelativePath(sourceDir, sourceFile);
+            var targetFile = Path.Combine(targetDir, relative);
+            var parent = Path.GetDirectoryName(targetFile);
+            if (!string.IsNullOrEmpty(parent))
+            {
+                Directory.CreateDirectory(parent);
+            }
+            File.Copy(sourceFile, targetFile, overwrite: true);
+        }
+    }
+
+    private static string BuildServiceBinPath(string installDir)
+    {
+        var dll = Path.Combine(installDir, "r2p-gamepad.dll");
+        if (!File.Exists(dll))
+        {
+            throw new FileNotFoundException("gamepad helper binary not found", dll);
+        }
+        var dotnet = ResolveDotnetPath();
+        return $"\"{dotnet}\" \"{dll}\" --service";
+    }
+
+    private static string ResolveDotnetPath()
+    {
+        var processPath = Environment.ProcessPath;
+        if (!string.IsNullOrEmpty(processPath) &&
+            Path.GetFileName(processPath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            return processPath;
+        }
+        var dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+        if (!string.IsNullOrEmpty(dotnetRoot))
+        {
+            var candidate = Path.Combine(dotnetRoot, "dotnet.exe");
+            if (File.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        var defaultPath = Path.Combine(programFiles, "dotnet", "dotnet.exe");
+        if (File.Exists(defaultPath))
+        {
+            return defaultPath;
+        }
+        throw new FileNotFoundException("dotnet.exe not found");
+    }
+
+    private static void StopExistingService()
+    {
+        IntPtr scm = OpenSCManager(null, null, SC_MANAGER_ALL_ACCESS);
+        if (scm == IntPtr.Zero)
+        {
+            throw new Win32Exception(Marshal.GetLastWin32Error(), "OpenSCManager failed");
+        }
+        try
+        {
+            IntPtr service = OpenService(scm, Program.ServiceName, SERVICE_STOP | SERVICE_QUERY_STATUS);
+            if (service == IntPtr.Zero)
+            {
+                var error = Marshal.GetLastWin32Error();
+                if (error == ERROR_SERVICE_DOES_NOT_EXIST)
+                {
+                    return;
+                }
+                throw new Win32Exception(error, "OpenService failed");
+            }
+            try
+            {
+                QueryServiceStatus(service, out var status);
+                if (status.CurrentState != SERVICE_STOPPED)
+                {
+                    if (!ControlService(service, SERVICE_CONTROL_STOP, out _))
+                    {
+                        var error = Marshal.GetLastWin32Error();
+                        if (error != 1062)
+                        {
+                            throw new Win32Exception(error, "ControlService stop failed");
+                        }
+                    }
+                    WaitForState(service, SERVICE_STOPPED, TimeSpan.FromSeconds(10));
+                }
+            }
+            finally
+            {
+                CloseServiceHandle(service);
+            }
+        }
+        finally
+        {
+            CloseServiceHandle(scm);
+        }
+    }
+
+    private static void WaitForState(IntPtr service, uint desiredState, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (QueryServiceStatus(service, out var status))
+            {
+                if (status.CurrentState == desiredState)
+                {
+                    return;
+                }
+            }
+            Thread.Sleep(200);
+        }
+        throw new TimeoutException($"service did not reach state {desiredState}");
+    }
+
+    private static void SetDescription(IntPtr service)
+    {
+        var description = new SERVICE_DESCRIPTION
+        {
+            Description = "Provides virtual XInput gamepads for r2p over a local named pipe.",
+        };
+        if (!ChangeServiceConfig2(service, SERVICE_CONFIG_DESCRIPTION, ref description))
+        {
+            Program.Log($"service description update failed: {Marshal.GetLastWin32Error()}");
         }
     }
 }
