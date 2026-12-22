@@ -32,6 +32,7 @@ tokio.workspace = true
 tokio-rustls.workspace = true
 tracing.workspace = true
 tray-icon.workspace = true
+windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
 uuid.workspace = true
 
 [dev-dependencies]
