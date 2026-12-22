@@ -20,6 +20,7 @@ DefaultGroupName=r2p
 DisableProgramGroupPage=yes
 OutputDir=..\dist
 OutputBaseFilename=r2p-host-{#AppVersion}-windows-x64-setup
+SetupIconFile=..\assets\logo.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
