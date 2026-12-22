@@ -1036,31 +1036,44 @@ async fn handle_pairing(
             .is_some_and(|limit| limit.blocked_until_ms > now)
         {
             StartPairing::RateLimited
-        } else if guard.pending.is_some() {
-            StartPairing::Busy
         } else {
-            let pairing_id = Uuid::new_v4().to_string();
-            let pin = pairing::generate_pin();
-            let host_nonce = random_bytes(32);
-            let (reject_tx, reject_rx) = oneshot::channel();
-            guard.pending = Some(PendingPairing {
-                pairing_id: pairing_id.clone(),
-                pin,
-                request: request.clone(),
-                host_nonce: host_nonce.clone(),
-                expires_at: now + PAIRING_TTL_SECONDS * 1000,
-                address: addr,
-                reject_tx,
+            let replaceable = guard.pending.as_ref().is_some_and(|pending| {
+                now > pending.expires_at
+                    || pending
+                        .request
+                        .device
+                        .as_ref()
+                        .is_some_and(|device| device.device_id == device_id)
             });
-            let host_id = guard.identity.host_id.clone();
-            let host_name = guard.config.host_name.clone();
-            guard.publish(&shared);
-            StartPairing::Started {
-                pairing_id,
-                host_nonce,
-                reject_rx,
-                host_id,
-                host_name,
+            if guard.pending.is_some() && !replaceable {
+                StartPairing::Busy
+            } else {
+                if let Some(old) = guard.pending.take() {
+                    let _ = old.reject_tx.send(());
+                }
+                let pairing_id = Uuid::new_v4().to_string();
+                let pin = pairing::generate_pin();
+                let host_nonce = random_bytes(32);
+                let (reject_tx, reject_rx) = oneshot::channel();
+                guard.pending = Some(PendingPairing {
+                    pairing_id: pairing_id.clone(),
+                    pin,
+                    request: request.clone(),
+                    host_nonce: host_nonce.clone(),
+                    expires_at: now + PAIRING_TTL_SECONDS * 1000,
+                    address: addr,
+                    reject_tx,
+                });
+                let host_id = guard.identity.host_id.clone();
+                let host_name = guard.config.host_name.clone();
+                guard.publish(&shared);
+                StartPairing::Started {
+                    pairing_id,
+                    host_nonce,
+                    reject_rx,
+                    host_id,
+                    host_name,
+                }
             }
         }
     };

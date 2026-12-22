@@ -4,6 +4,7 @@ mod app;
 mod brand;
 mod net;
 mod norte;
+mod qr;
 mod tray;
 
 use eframe::egui;

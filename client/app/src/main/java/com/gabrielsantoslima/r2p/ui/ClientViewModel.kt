@@ -336,6 +336,43 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         connectSession(host)
     }
 
+    fun showNotice(message: String) {
+        _uiState.update { it.copy(notice = message) }
+    }
+
+    fun connectFromQr(raw: String) {
+        val payload = parseQrPayload(raw)
+        if (payload == null) {
+            _uiState.update { it.copy(notice = "Invalid r2p QR code") }
+            return
+        }
+        val trusted = payload.hostId?.let { trustStore.findByHostId(it) }
+            ?: trustStore.findByAddress(payload.address, payload.port)
+        if (trusted != null) {
+            val name = payload.name?.takeIf { it.isNotBlank() } ?: trusted.hostName
+            val updated = if (
+                trusted.address != payload.address ||
+                trusted.port != payload.port ||
+                trusted.hostName != name
+            ) {
+                trusted.copy(
+                    hostName = name,
+                    address = payload.address,
+                    port = payload.port,
+                    lastConnectedMs = System.currentTimeMillis(),
+                ).also { candidate ->
+                    trustStore.upsert(candidate)
+                    _uiState.update { it.copy(trustedHosts = trustStore.load()) }
+                }
+            } else {
+                trusted
+            }
+            connectSession(updated)
+        } else {
+            startPairing(payload.address, payload.port, payload.name ?: payload.address)
+        }
+    }
+
     fun forgetHost(hostId: String) {
         val result = trustStore.remove(hostId)
         result.onSuccess { hosts ->
@@ -1122,22 +1159,7 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
         inputJob = null
     }
 
-    private fun parseHostInput(input: String): Pair<String, Int>? {
-        val trimmed = input.removePrefix("r2p://").trim().trimEnd('/')
-        val parts = trimmed.split(':')
-        return when (parts.size) {
-            1 -> if (parts[0].isNotBlank()) parts[0] to DEFAULT_PORT else null
-            2 -> {
-                val port = parts[1].toIntOrNull()
-                if (parts[0].isNotBlank() && port != null && port in 1..65535) {
-                    parts[0] to port
-                } else {
-                    null
-                }
-            }
-            else -> null
-        }
-    }
+    private fun parseHostInput(input: String): Pair<String, Int>? = parseHostAddress(input)
 
     private fun friendlyError(error: Throwable): String = when (error) {
         is FingerprintMismatchException -> "Host certificate does not match the trusted host."
@@ -1164,4 +1186,80 @@ class ClientViewModel(application: Application) : AndroidViewModel(application) 
     companion object {
         const val DEFAULT_PORT = 47_820
     }
+}
+
+internal data class QrHostPayload(
+    val address: String,
+    val port: Int,
+    val hostId: String?,
+    val name: String?,
+)
+
+internal fun parseHostAddress(input: String): Pair<String, Int>? {
+    val trimmed = input.removePrefix("r2p://").trim().trimEnd('/')
+    val parts = trimmed.split(':')
+    return when (parts.size) {
+        1 -> if (isValidHost(parts[0])) parts[0] to ClientViewModel.DEFAULT_PORT else null
+        2 -> {
+            val port = parts[1].toIntOrNull()
+            if (isValidHost(parts[0]) && port != null && port in 1..65535) {
+                parts[0] to port
+            } else {
+                null
+            }
+        }
+        else -> null
+    }
+}
+
+private fun isValidHost(host: String): Boolean =
+    host.isNotBlank() &&
+        host.none { it.isWhitespace() } &&
+        !host.contains('/') &&
+        !host.contains('?') &&
+        !host.contains('&')
+
+internal fun parseQrPayload(raw: String): QrHostPayload? {
+    val trimmed = raw.trim()
+    if (trimmed.isEmpty()) return null
+    if (!trimmed.startsWith("r2p://")) {
+        val parsed = parseHostAddress(trimmed) ?: return null
+        return QrHostPayload(parsed.first, parsed.second, null, null)
+    }
+    val rest = trimmed.removePrefix("r2p://")
+    val queryIndex = rest.indexOf('?')
+    if (queryIndex < 0) {
+        val parsed = parseHostAddress(trimmed) ?: return null
+        return QrHostPayload(parsed.first, parsed.second, null, null)
+    }
+    val path = rest.substring(0, queryIndex).trim('/')
+    if (path.isNotEmpty() && path != "connect") return null
+    val params = mutableMapOf<String, String>()
+    for (part in rest.substring(queryIndex + 1).split('&')) {
+        if (part.isEmpty()) continue
+        val eq = part.indexOf('=')
+        val key = if (eq < 0) part else part.substring(0, eq)
+        val value = if (eq < 0) "" else part.substring(eq + 1)
+        params[decodeQueryValue(key)] = decodeQueryValue(value)
+    }
+    val host = params["host"]
+        ?.trim()
+        ?.removePrefix("[")
+        ?.removeSuffix("]")
+        ?.takeIf { isValidHost(it) }
+        ?: return null
+    val port = params["port"]?.toIntOrNull() ?: ClientViewModel.DEFAULT_PORT
+    if (port !in 1..65535) return null
+    return QrHostPayload(
+        address = host,
+        port = port,
+        hostId = params["id"]?.takeIf { it.isNotBlank() },
+        name = params["name"]?.takeIf { it.isNotBlank() },
+    )
+}
+
+private fun decodeQueryValue(value: String): String = try {
+    java.net.URLDecoder.decode(value, "UTF-8")
+} catch (_: Exception) {
+    value
 }

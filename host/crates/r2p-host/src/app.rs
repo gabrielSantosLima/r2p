@@ -13,6 +13,7 @@ use crate::net::{
     ClientView, HostCommand, ServerConfig, ServerHandle, ServerUiState, start_server,
 };
 use crate::norte;
+use crate::qr;
 use crate::tray::{Tray, TrayAction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +64,8 @@ pub struct HostApp {
     config_error: Option<String>,
     last_saved: Option<Instant>,
     server: ServerHandle,
+    qr_texture: Option<(String, egui::TextureHandle)>,
+    qr_address: Option<String>,
 }
 
 impl HostApp {
@@ -96,6 +99,8 @@ impl HostApp {
             config_error: None,
             last_saved: None,
             server,
+            qr_texture: None,
+            qr_address: None,
         }
     }
 
@@ -259,6 +264,8 @@ impl HostApp {
             }
         });
 
+        self.qr_card(ui, snapshot);
+
         ui.add_space(16.0);
 
         if let Some(error) = &snapshot.media_error {
@@ -307,6 +314,109 @@ impl HostApp {
                 info_row(ui, "Stream", "No client is receiving media");
             }
         });
+    }
+
+    fn qr_card(&mut self, ui: &mut egui::Ui, snapshot: &ServerUiState) {
+        let addresses = qr::local_ipv4_addresses();
+        let selected = self
+            .qr_address
+            .clone()
+            .filter(|ip| addresses.iter().any(|a| &a.ip == ip))
+            .or_else(|| addresses.first().map(|a| a.ip.clone()));
+        if let Some(ip) = selected.as_deref() {
+            let payload = qr::payload(
+                ip,
+                self.config.listen_port,
+                &snapshot.host_id,
+                &snapshot.host_name,
+            );
+            let stale = self
+                .qr_texture
+                .as_ref()
+                .map(|(cached, _)| cached != &payload)
+                .unwrap_or(true);
+            if stale {
+                self.qr_texture = qr::texture(ui.ctx(), &payload).map(|texture| (payload, texture));
+            }
+        } else {
+            self.qr_texture = None;
+        }
+        let mut chosen = selected.clone();
+        card(ui, |ui| {
+            ui.label(RichText::new("Connect from Android").size(18.0).strong());
+            ui.add_space(4.0);
+            ui.label(
+                RichText::new("Scan this QR code in the r2p Android app to connect and pair.")
+                    .size(12.0)
+                    .color(norte::TEXT_MUTED),
+            );
+            ui.add_space(10.0);
+            if addresses.is_empty() {
+                ui.label(
+                    RichText::new("No IPv4 network address available.")
+                        .size(13.0)
+                        .color(norte::TEXT_MUTED),
+                );
+                return;
+            }
+            if addresses.len() > 1 {
+                let selected_label = chosen
+                    .as_deref()
+                    .and_then(|ip| addresses.iter().find(|a| a.ip == ip))
+                    .map(|a| format!("{}  {}", a.name, a.ip))
+                    .unwrap_or_default();
+                egui::ComboBox::from_id_salt("qr-address")
+                    .selected_text(selected_label)
+                    .width(280.0)
+                    .show_ui(ui, |ui| {
+                        for option in &addresses {
+                            let label = format!("{}  {}", option.name, option.ip);
+                            let is_selected = chosen.as_deref() == Some(option.ip.as_str());
+                            if ui.selectable_label(is_selected, label).clicked() {
+                                chosen = Some(option.ip.clone());
+                            }
+                        }
+                    });
+                ui.add_space(8.0);
+            } else if let Some(option) = addresses.first() {
+                ui.label(
+                    RichText::new(format!("{}  {}", option.name, option.ip))
+                        .size(12.0)
+                        .color(norte::TEXT_MUTED),
+                );
+                ui.add_space(8.0);
+            }
+            ui.horizontal(|ui| {
+                if let Some((_, texture)) = &self.qr_texture {
+                    ui.add(egui::Image::new(egui::load::SizedTexture::new(
+                        texture.id(),
+                        Vec2::splat(200.0),
+                    )));
+                } else {
+                    ui.allocate_space(Vec2::splat(200.0));
+                }
+                ui.add_space(12.0);
+                ui.vertical(|ui| {
+                    if let Some(ip) = &chosen {
+                        ui.label(RichText::new("Address").size(12.0).color(norte::TEXT_MUTED));
+                        ui.label(
+                            RichText::new(format!("{}:{}", ip, self.config.listen_port))
+                                .size(14.0)
+                                .monospace(),
+                        );
+                    }
+                    ui.add_space(8.0);
+                    ui.label(
+                        RichText::new("Select the interface the phone can reach. Use the VPN/mesh interface for remote connections.")
+                            .size(11.0)
+                            .color(norte::TEXT_MUTED),
+                    );
+                });
+            });
+        });
+        if chosen != selected {
+            self.qr_address = chosen;
+        }
     }
 
     fn connected_ui(&mut self, ui: &mut egui::Ui, snapshot: &ServerUiState) {

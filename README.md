@@ -23,8 +23,9 @@ and control the desktop or act as a virtual gamepad.
 
 - **Local-network discovery** — mDNS/DNS-SD host discovery and manual IP/port
   fallback.
-- **Pairing and trust** — host-approved six-digit PIN pairing, EC P-256 device
-  keys, host certificate pinning and trusted-device reconnects.
+- **Pairing and trust** — host-approved six-digit PIN pairing, QR code host
+  connection, EC P-256 device keys, host certificate pinning and trusted-device
+  reconnects.
 - **Encrypted multi-client sessions** — TLS/TCP control channel, multiple
   clients per host, heartbeats, automatic client reconnection and a
   host-visible client list.

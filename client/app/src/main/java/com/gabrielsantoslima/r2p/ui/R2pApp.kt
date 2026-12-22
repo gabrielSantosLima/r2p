@@ -96,6 +96,9 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.gabrielsantoslima.r2p.BuildConfig
 import com.gabrielsantoslima.r2p.R
 import com.gabrielsantoslima.r2p.data.TrustedHost
@@ -208,6 +211,14 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
         hasPermission = granted || hasLocalNetworkPermission(context)
         if (granted) viewModel.startScan()
     }
+    val scannerContext = context.findActivity() ?: context
+    val qrScanner = remember(scannerContext) {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+            .enableAutoZoom()
+            .build()
+        GmsBarcodeScanning.getClient(scannerContext, options)
+    }
 
     Column(
         modifier = Modifier
@@ -262,6 +273,38 @@ private fun HostsScreen(state: ClientUiState, viewModel: ClientViewModel) {
                     }) {
                         Text(if (state.scanning) "Stop" else "Scan")
                     }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        NorteCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Connect with QR code", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Scan the QR code shown on the r2p host.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NorteColors.TextMuted,
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                OutlinedButton(onClick = {
+                    qrScanner.startScan()
+                        .addOnSuccessListener { barcode ->
+                            val raw = barcode.rawValue
+                            if (raw.isNullOrBlank()) {
+                                viewModel.showNotice("QR code did not contain a host address")
+                            } else {
+                                viewModel.connectFromQr(raw)
+                            }
+                        }
+                        .addOnFailureListener { error ->
+                            viewModel.showNotice(error.message ?: "Could not scan QR code")
+                        }
+                }) {
+                    Text("Scan QR")
                 }
             }
         }
