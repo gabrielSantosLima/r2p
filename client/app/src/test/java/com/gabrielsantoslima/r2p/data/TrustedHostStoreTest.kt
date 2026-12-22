@@ -11,7 +11,7 @@ class TrustedHostStoreTest {
     private fun tempFile(): File =
         Files.createTempDirectory("r2p-trusted-test").toFile().resolve("trusted.properties")
 
-    private fun sampleHost(hostId: String, address: String = "192.168.1.20") = TrustedHost(
+    private fun sampleHost(hostId: String, address: String = "192.0.2.20") = TrustedHost(
         hostId = hostId,
         hostName = "DESKTOP-R2P",
         address = address,
@@ -39,19 +39,19 @@ class TrustedHostStoreTest {
         assertTrue(file.exists())
         assertEquals(listOf(host), store.load())
         assertEquals(host, store.findByHostId("host-1"))
-        assertEquals(host, store.findByAddress("192.168.1.20", 47820))
+        assertEquals(host, store.findByAddress("192.0.2.20", 47820))
     }
 
     @Test
     fun upsertReplacesExistingHost() {
         val store = TrustedHostStore(tempFile())
         store.upsert(sampleHost("host-1"))
-        val updated = sampleHost("host-1", address = "192.168.1.99").copy(lastConnectedMs = 2_000L)
+        val updated = sampleHost("host-1", address = "192.0.2.99").copy(lastConnectedMs = 2_000L)
 
         store.upsert(updated)
 
         assertEquals(1, store.load().size)
-        assertEquals("192.168.1.99", store.findByHostId("host-1")?.address)
+        assertEquals("192.0.2.99", store.findByHostId("host-1")?.address)
     }
 
     @Test

@@ -25,7 +25,7 @@ function createInitialState() {
         id: "desktop-r2p",
         name: "DESKTOP-R2P",
         os: "Windows 11",
-        ip: "192.168.1.8",
+        ip: "192.0.2.8",
         status: "paired",
         rtt: "3.4 ms",
       },
@@ -33,7 +33,7 @@ function createInitialState() {
         id: "note-r2p",
         name: "NOTE-R2P",
         os: "Windows 11",
-        ip: "192.168.1.21",
+        ip: "192.0.2.21",
         status: "waiting",
         rtt: null,
       },
@@ -1052,7 +1052,7 @@ function bindEvents() {
     const ipv4 =
       /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/;
     if (!ipv4.test(ip)) {
-      setFieldError(input, error, "Enter a valid IPv4 address, for example 192.168.1.42.");
+      setFieldError(input, error, "Enter a valid IPv4 address, for example 192.0.2.42.");
       return;
     }
     if (state.hosts.some((host) => host.ip === ip)) {

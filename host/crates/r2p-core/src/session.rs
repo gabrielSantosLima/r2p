@@ -570,7 +570,7 @@ mod tests {
             device_id: device_id.to_owned(),
             display_name: "Phone".to_owned(),
             platform: "android".to_owned(),
-            address: "192.168.1.10:5000".to_owned(),
+            address: "192.0.2.10:5000".to_owned(),
             permissions: Permissions::default(),
             muted: false,
             connected_at_ms: now_ms,
